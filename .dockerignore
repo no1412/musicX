@@ -1,0 +1,17 @@
+# VCS and local data
+.git
+.gitignore
+*.log
+data/
+media/
+backups/
+.env
+
+# Frontend dependencies and build output (rebuilt inside the image)
+web/node_modules
+web/dist
+
+# Backend scratch
+backend/musicx
+backend/musicx.exe
+backend/*.test

@@ -1,0 +1,285 @@
+import { useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, KeyRound, Library, Music2, Palette, PlayCircle, Save, UserRound } from 'lucide-react'
+import { errorMessage, get, patch, post } from '../lib/api'
+import { THEMES } from '../lib/theme'
+import type { HealthInfo, MeResponse, User } from '../lib/types'
+import { useMe } from '../hooks/useAuth'
+import { usePlayer } from '../stores/player'
+import { useUI } from '../stores/ui'
+import { Field, PageLoader, Spinner } from '../components/ui'
+
+const BITRATES = [128, 192, 256, 320]
+
+export function SettingsPage() {
+  const qc = useQueryClient()
+  const toast = useUI((s) => s.toast)
+  const theme = useUI((s) => s.theme)
+  const setTheme = useUI((s) => s.setTheme)
+  const { data, isLoading } = useMe()
+  const bitrate = usePlayer((s) => s.bitrate)
+  const sourceMode = usePlayer((s) => s.sourceMode)
+
+  const [displayName, setDisplayName] = useState<string | null>(null)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+
+  const health = useQuery({
+    queryKey: ['health'],
+    queryFn: () => get<HealthInfo>('/health'),
+    staleTime: 60_000,
+    retry: false,
+  })
+
+  const profile = useMutation({
+    mutationFn: (name: string) => patch<{ user: User }>('/me', { display_name: name }),
+    onSuccess: (res) => {
+      qc.setQueryData<MeResponse | null>(['me'], (old) => (old ? { ...old, user: res.user } : old))
+      setDisplayName(null)
+      toast('个人资料已更新', 'success')
+    },
+    onError: (err) => toast(errorMessage(err), 'error'),
+  })
+
+  const password = useMutation({
+    mutationFn: () => post<void>('/me/password', { current_password: currentPassword, new_password: newPassword }),
+    onSuccess: () => {
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      toast('密码已更新，其他设备上的登录已失效', 'success')
+    },
+    onError: (err) => toast(errorMessage(err), 'error'),
+  })
+
+  if (isLoading) return <PageLoader />
+  if (!data) return null
+  const { user, libraries } = data
+  const nameValue = displayName ?? user.display_name
+
+  const saveProfile = (e: FormEvent) => {
+    e.preventDefault()
+    const v = nameValue.trim()
+    if (!v) {
+      toast('昵称不能为空', 'error')
+      return
+    }
+    if (v.length > 40) {
+      toast('昵称不能超过 40 个字符', 'error')
+      return
+    }
+    profile.mutate(v)
+  }
+
+  const savePassword = (e: FormEvent) => {
+    e.preventDefault()
+    if (!currentPassword || !newPassword) {
+      toast('请填写当前密码和新密码', 'error')
+      return
+    }
+    if (newPassword.length < 8) {
+      toast('新密码至少需要 8 位', 'error')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      toast('两次输入的新密码不一致', 'error')
+      return
+    }
+    password.mutate()
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <h1 className="page-title">账户与播放设置</h1>
+        <p className="mt-1 text-sm text-mute">管理你的个人资料、登录密码、界面主题与播放器转码偏好</p>
+      </div>
+
+      <section id="theme" className="card scroll-mt-24 p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <Palette size={18} className="text-amber-400" />
+          外观主题
+        </h2>
+        <p className="mt-1 text-xs text-mute">选择喜欢的界面配色，切换立即生效并保存在当前浏览器中。</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {THEMES.map((t) => {
+            const active = theme === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTheme(t.id)}
+                className={`group rounded-2xl border p-3 text-left transition ${
+                  active
+                    ? 'border-amber-500/70 bg-amber-500/[0.06] shadow-glow'
+                    : 'border-ink-700 bg-ink-900/50 hover:border-ink-500 hover:bg-ink-800/60'
+                }`}
+              >
+                <div
+                  className="relative overflow-hidden rounded-xl p-3"
+                  style={{ background: t.preview.bg, border: `1px solid ${t.preview.surface}` }}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-8 w-8 flex-none items-center justify-center rounded-xl"
+                      style={{ background: `linear-gradient(135deg, ${t.preview.accent}, ${t.preview.accent2})` }}
+                    >
+                      <Music2 size={14} style={{ color: t.preview.bg }} />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="h-1.5 w-3/4 rounded-full" style={{ background: t.preview.text, opacity: 0.88 }} />
+                      <div className="h-1.5 w-1/2 rounded-full" style={{ background: t.preview.text, opacity: 0.35 }} />
+                    </div>
+                  </div>
+                  <div className="mt-3 rounded-lg p-2" style={{ background: t.preview.surface }}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full" style={{ background: t.preview.accent }} />
+                      <span className="h-1.5 w-12 rounded-full" style={{ background: t.preview.text, opacity: 0.55 }} />
+                      <span className="ml-auto h-1.5 w-6 rounded-full" style={{ background: t.preview.accent, opacity: 0.9 }} />
+                    </div>
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full" style={{ background: t.preview.bg }}>
+                      <div
+                        className="h-full w-2/3 rounded-full"
+                        style={{ background: `linear-gradient(90deg, ${t.preview.accent}, ${t.preview.accent2})` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-cream">{t.name}</div>
+                    <div className="mt-0.5 text-[11px] text-mute">{t.description}</div>
+                  </div>
+                  <span
+                    className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full transition ${
+                      active
+                        ? 'bg-amber-500 text-on-accent'
+                        : 'border border-ink-600 text-transparent group-hover:border-ink-500'
+                    }`}
+                  >
+                    <CheckCircle2 size={13} />
+                  </span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <UserRound size={18} className="text-amber-400" />
+          个人资料
+        </h2>
+        <form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="用户名">
+            <input className="input opacity-70" value={user.username} disabled />
+          </Field>
+          <Field label="角色">
+            <input className="input opacity-70" value={user.role === 'admin' ? '管理员' : '普通用户'} disabled />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="昵称" hint="显示在侧边栏和顶部，长度 1-40 个字符">
+              <div className="flex gap-2">
+                <input className="input" value={nameValue} maxLength={40} onChange={(e) => setDisplayName(e.target.value)} />
+                <button type="submit" className="btn-primary flex-none" disabled={profile.isPending || nameValue.trim() === user.display_name}>
+                  {profile.isPending ? <Spinner className="h-4 w-4" /> : <Save size={15} />}
+                  保存
+                </button>
+              </div>
+            </Field>
+          </div>
+        </form>
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <KeyRound size={18} className="text-amber-400" />
+          修改密码
+        </h2>
+        <p className="mt-1 text-xs text-mute">修改成功后，除当前设备外的其他登录会话都会被注销。</p>
+        <form onSubmit={savePassword} className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Field label="当前密码">
+            <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+          </Field>
+          <Field label="新密码">
+            <input className="input" type="password" autoComplete="new-password" placeholder="至少 8 位" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+          </Field>
+          <Field label="确认新密码">
+            <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+          </Field>
+          <div className="sm:col-span-3">
+            <button type="submit" className="btn-primary" disabled={password.isPending}>
+              {password.isPending ? <Spinner className="h-4 w-4" /> : <CheckCircle2 size={15} />}
+              更新密码
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <PlayCircle size={18} className="text-amber-400" />
+          播放与转码
+        </h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <div className="label">转码码率</div>
+            <div className="flex flex-wrap gap-2">
+              {BITRATES.map((bps) => (
+                <button
+                  key={bps}
+                  type="button"
+                  onClick={() => {
+                    usePlayer.getState().setBitrate(bps)
+                    toast(`转码码率已设为 ${bps} kbps`, 'success')
+                  }}
+                  className={`rounded-xl border px-4 py-2 text-sm font-medium transition ${
+                    bitrate === bps ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
+                  }`}
+                >
+                  {bps} kbps
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-mute">
+              浏览器可直接播放的格式（MP3、FLAC、AAC、M4A、OGG、WAV 等）会直接流式传输，不消耗服务器转码资源。APE、DSD、WMA、DTS 等浏览器不支持的格式会由服务器用 FFmpeg 实时转成 MP3，码率越高音质越好、占用带宽越多。正在转码播放时切换码率会从当前位置重新开始。
+            </p>
+            <p className="mt-1.5 text-xs text-mute">
+              当前播放来源：{sourceMode === 'transcode' ? '服务器转码' : sourceMode === 'native' ? '直接播放' : '未在播放'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <Library size={18} className="text-amber-400" />
+          我可访问的媒体库
+        </h2>
+        {libraries.length === 0 ? (
+          <p className="mt-3 text-sm text-mute">
+            {user.role === 'admin' ? '还没有任何媒体库。请前往「媒体库与扫描」添加。' : '尚未被分配任何媒体库，请联系管理员授权。'}
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-ink-800">
+            {libraries.map((lib) => (
+              <li key={lib.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <span className="min-w-0 truncate font-medium text-cream">{lib.name}</span>
+                <span className="flex-none text-xs text-mute">
+                  {lib.track_count} 首{lib.scanning ? ' · 扫描中' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="pb-4 text-center text-xs text-mute/70">
+        MusicX {health.data?.version ? `v${health.data.version}` : ''} · 自托管音乐服务
+      </div>
+    </div>
+  )
+}

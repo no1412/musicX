@@ -1,0 +1,28 @@
+# Dependencies / build output
+web/node_modules/
+web/dist/
+
+# Go build artifacts
+backend/musicx
+backend/musicx.exe
+backend/*.test
+backend/coverage.out
+
+# Runtime data and media (never commit)
+data/
+media/
+backups/
+*.db
+*.db-wal
+*.db-shm
+
+# Logs and environment
+*.log
+.env
+.env.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

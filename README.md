@@ -1,0 +1,237 @@
+# MusicX
+
+自托管音乐管理服务：Go 后端只读扫描本地音乐目录，React Web 客户端在线播放，支持多用户隔离、歌单、收藏、播放历史与断点续播。单容器部署（Go 二进制 + FFmpeg + 前端静态文件），数据库优先使用 SQLite。
+
+## 功能特性
+
+- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在管理后台查看。
+- **在线播放**：
+  - 浏览器原生支持的格式（MP3 / FLAC / AAC(M4A) / OGG / WAV）直接以 HTTP Range（206）流式播放，支持拖动进度条。
+  - 浏览器不支持的格式（WMA / APE / DSD / DTS 等）通过 FFmpeg 实时转码为 MP3 或 AAC（ADTS）流式输出，支持 `start` 秒偏移实现转码流定位。
+  - 前端在原生播放失败时自动降级为转码播放一次。
+- **浏览与检索**：首页统计、最近添加、继续收听、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
+- **个人空间**：歌单（增删改、排序、封面取首曲封面或占位图）、收藏、播放历史、断点续播进度（内存缓冲 + 定时落盘）。
+- **多用户与权限隔离**：
+  - 角色：`admin` / `user`；管理员可管理音乐库、触发扫描、管理用户与授权、创建备份。
+  - 每个音乐库可按用户授权；所有列表、搜索、专辑/歌手、封面、歌词、播放、转码、进度、收藏、历史接口都按调用者可见范围过滤，越权访问统一返回 `404 not_found`。
+  - 歌单严格属于创建者（管理员也看不到他人的歌单）。
+  - 转码并发限制：全局限流 + 每用户限流，排队超过 5 秒返回 `429 transcode_busy`。
+- **安全**：Argon2id 密码哈希；会话使用 HttpOnly / SameSite=Lax Cookie，数据库仅保存令牌 SHA-256；所有非 GET API 必须携带 `X-Requested-With: MusicX`（CSRF 防护）；登录失败限流（同一 IP + 用户名 10 分钟内 8 次失败后限制 5 分钟）；禁用用户或降级管理员立即清除其全部会话；禁止移除最后一个管理员。
+- **默认注册策略**：关闭开放注册，由管理员创建用户；首次启动可通过 Web 引导页创建管理员，或设置 `MUSICX_ADMIN_PASSWORD` 自动创建。
+- **备份**：管理后台一键 `VACUUM INTO` 生成一致性 SQLite 备份到 `<DataDir>/backups/`。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 后端 | Go 1.26、chi v5、`modernc.org/sqlite`（纯 Go，无需 CGO）、Argon2id、`singleflight` |
+| 数据库 | SQLite（WAL、单写连接 + 读连接池、STRICT 表、UTC 毫秒时间戳），结构上便于后续替换为 PostgreSQL |
+| 前端 | React 19、TypeScript、Vite 6、Tailwind CSS 3.4、TanStack Query v5、Zustand v5、React Router v7 |
+| 媒体处理 | FFmpeg / ffprobe（探测元数据、抽取封面、实时转码） |
+| 部署 | Docker 多阶段构建，单运行容器（Alpine + FFmpeg），音量 `/media` 只读、`/data` 持久化 |
+
+## 目录结构
+
+```
+.
+├── backend/                 # Go 后端
+│   ├── cmd/musicx/          # 程序入口
+│   └── internal/
+│       ├── auth/            # Argon2id 密码哈希与校验
+│       ├── config/          # 环境变量配置
+│       ├── media/           # 扫描器、ffprobe 解析、封面缓存、转码限流
+│       ├── server/          # HTTP 路由、鉴权、业务接口与集成测试
+│       └── store/           # SQLite 访问层与迁移
+├── web/                     # React 前端（Vite）
+│   └── src/{components,hooks,lib,pages,stores}
+├── Dockerfile
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+## 快速开始（Docker Compose）
+
+1. 准备目录：
+
+   ```bash
+   cp .env.example .env
+   # 编辑 .env：把 MUSICX_MEDIA_PATH 指向你的音乐目录，例如 /mnt/music
+   ```
+
+2. 构建并启动：
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. 打开 `http://<主机>:8008`（默认端口映射为 `8008:8080`，可在 `.env` 中通过 `MUSICX_PORT` 修改）：
+   - 如果设置了 `MUSICX_ADMIN_PASSWORD`（至少 8 位），首次启动会自动创建管理员 `MUSICX_ADMIN_USER`（默认 `admin`），直接登录即可。
+   - 未设置时，页面会进入首次初始化引导页，填写管理员用户名和密码完成创建。
+
+4. 默认会将 `/media` 注册为「默认音乐库」，`MUSICX_AUTO_SCAN=true` 时启动后自动扫描一次。也可以在「管理后台 → 音乐库」中新建多个音乐库、单独触发扫描、查看扫描错误。
+
+> 容器默认以镜像内的非 root 用户 `musicx`（UID/GID `100:101`）运行。若宿主机音乐目录仅对某个用户可读（例如 NAS 上的 `admin`，UID/GID `1000:1001`），可在 `.env` 中设置 `MUSICX_UID=1000` 与 `MUSICX_GID=1001`，并创建属于该用户的 `data` 目录（`mkdir -p data`）。媒体目录以只读方式挂载（`:ro`），MusicX 不会修改你的音乐文件。
+
+> 构建镜像时如需国内镜像加速，可在 `.env` 中设置 `GOPROXY=https://goproxy.cn,direct` 和 `NPM_REGISTRY=https://registry.npmmirror.com/`（compose 会作为 build args 传入 Dockerfile）。
+
+### 不使用 Compose
+
+```bash
+docker build -t musicx:latest .
+docker run -d --name musicx -p 8080:8080 \
+  -v /path/to/music:/media:ro \
+  -v /path/to/data:/data \
+  musicx:latest
+```
+
+## 本地开发与运行
+
+前置：Go 1.26+、Node.js 20+、FFmpeg（`ffmpeg` 和 `ffprobe` 在 `PATH` 中，或通过 `MUSICX_FFMPEG` / `MUSICX_FFPROBE` 指定）。
+
+### 后端
+
+```bash
+cd backend
+go build -o musicx ./cmd/musicx
+
+# 最小运行示例（在仓库根目录执行）
+MUSICX_DATA_DIR=./data \
+MUSICX_MEDIA_DIR=./media \
+MUSICX_WEB_DIR=./web/dist \
+./backend/musicx
+```
+
+仅提供 API 时可以不设置 `MUSICX_WEB_DIR`（或指向不存在的目录），此时 API 正常工作，其余路径返回极简提示页。
+
+### 前端
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173，/api 代理到 http://127.0.0.1:8080
+npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
+```
+
+`MUSICX_API_TARGET` 可覆盖开发代理目标地址。
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `MUSICX_ADDR` | `:8080` | HTTP 监听地址 |
+| `MUSICX_DATA_DIR` | `./data` | 数据目录：`music.db`、`covers/`、`backups/` |
+| `MUSICX_WEB_DIR` | `./web/dist` | 前端静态资源目录（镜像内为 `/app/web`） |
+| `MUSICX_MEDIA_DIR` | `./media` | 启动时自动注册为默认音乐库的目录（存在且为目录时生效） |
+| `MUSICX_ADMIN_USER` | `admin` | 环境变量引导创建管理员时使用的用户名 |
+| `MUSICX_ADMIN_PASSWORD` | 空 | 设置后，在尚无任何用户时自动创建管理员（至少 8 位）；创建后会从进程环境变量中清除 |
+| `MUSICX_AUTO_SCAN` | `true` | 启动后是否自动扫描默认音乐库 |
+| `MUSICX_MAX_TRANSCODES` | `2` | 全局并发转码上限 |
+| `MUSICX_MAX_TRANSCODES_PER_USER` | `1` | 单用户并发转码上限 |
+| `MUSICX_SESSION_TTL_DAYS` | `30` | 会话有效期（天） |
+| `MUSICX_FFMPEG` | `ffmpeg` | ffmpeg 可执行文件路径 |
+| `MUSICX_FFPROBE` | `ffprobe` | ffprobe 可执行文件路径 |
+| `MUSICX_ALLOW_OPEN_REGISTRATION` | `false` | 是否开放自助注册（注册用户默认为普通用户且无任何音乐库权限） |
+| `MUSICX_LOG_LEVEL` | `info` | `info` 或 `debug` |
+
+## 音乐库与扫描
+
+- 支持扫描的扩展名：`.mp3 .flac .m4a .aac .ogg .oga .opus .wav .aiff .aif .wma .ape .dsf .dff .mka .webm`。扫描时忽略隐藏文件以及隐藏目录、以 `@` 开头的目录（如 `@eaDir`）和 `#recycle`、`$RECYCLE.BIN`、`lost+found`、`System Volume Information`、`__MACOSX`。
+- 标签读取优先使用 ffprobe 返回的格式/流标签，缺失标题时回退为文件名（去掉扩展名与常见音轨号前缀），缺失歌手/专辑时记为「未知歌手」/「未知专辑」。
+- 同一目录下多个歌手用 `;`、`/` 等分隔时会拆分为多个歌手关联；`专辑艺人` 缺失时回退为首位歌手。
+- 封面来源：音频内嵌封面 > 同名图片（`<音频文件名>.jpg/.png/.webp`）> 目录封面（`cover` / `folder` / `front` / `album` / `albumart` / `albumartsmall`，扩展名 `.jpg .jpeg .png .webp`，不区分大小写）。所有封面统一转为 JPEG 并缓存在 `<DataDir>/covers/`；没有封面的资源返回确定性的 SVG 占位图（带首字母），不会 404。
+- 歌词来源：内嵌歌词标签 > 同名 `.lrc` 文件（UTF-8，去除 BOM）。无歌词时返回空字符串。
+- **增量扫描**：文件大小和修改时间都未变化则跳过；变化则重新探测并保留原曲目 ID（歌单、收藏、历史不丢失）；文件消失记为缺失并立即从所有列表/搜索/播放接口隐藏；文件恢复后（大小与修改时间变化）会重新出现并沿用原 ID。损坏文件计入 `errors`，不影响其他文件。
+- 扫描进度通过轮询 `GET /api/v1/admin/scans/{id}` 获取。
+
+## 播放与转码
+
+- 原生流：`GET /api/v1/tracks/{id}/stream`，支持 `Range`、`Content-Range`、`206`、`416`，并返回正确的 `Content-Type`（`audio/mpeg`、`audio/flac`、`audio/mp4`、`audio/ogg`、`audio/wav`、`audio/x-ms-wma` 等）。`?download=1` 强制以附件下载。
+- 转码流：`GET /api/v1/tracks/{id}/transcode?format=mp3|aac&bitrate=128|192|256|320&start=<秒>`。
+  - `format` 默认 `mp3`，`bitrate` 默认 `192`（会归一到支持的档位），非法的 `start` 按 0 处理。
+  - 响应 `Cache-Control: no-store`，`inline` 文件名；转码立即失败且没有任何输出时返回 `502 transcode_failed`；当 FFmpeg 不可用时返回 `503 ffmpeg_unavailable`。
+  - 需要排队超过 5 秒时返回 `429 transcode_busy`（带 `Retry-After`）。
+- 前端优先使用原生流（依据 `canPlayType`），对不受支持的格式使用转码流；若原生流播放发生解码错误，会自动切换到转码流重试一次。
+
+## 用户与权限模型
+
+- **管理员**默认可以访问所有音乐库；**普通用户**只能访问被显式授权的音乐库（`library_ids`）。新建音乐库时勾选「授权给所有现有用户」会为当前所有普通用户添加授权；删除音乐库会清除相关授权及其曲目。
+- 授权变更立即生效，无需重新登录（每次请求都会从数据库读取用户与权限）。
+- 权限判定：
+  - 列表（歌曲/专辑/歌手/首页/搜索）只统计和返回可见音乐库内的数据。
+  - 对不可见或不存在资源的任何操作（详情、流、封面、歌词、转码、收藏、进度、播放记录、将曲目加入歌单）一律返回 `404 not_found`，不泄露资源是否存在。
+  - 专辑与歌手只要在某音乐库中仍有可见曲目才会出现。
+- 管理接口 `/api/v1/admin/*` 仅管理员可访问，普通用户返回 `403 forbidden`。
+- 用户被禁用或被降级为普通用户时，其所有会话立即失效；管理员不能降级或禁用最后一个管理员（`409 last_admin`）。
+- 修改密码会使该用户的其他会话全部失效（当前会话保留）。
+
+## 备份与恢复
+
+- 在「管理后台 → 备份」点击创建，或调用 `POST /api/v1/admin/backups`。服务执行 `VACUUM INTO` 在 `<DataDir>/backups/` 下生成 `musicx-YYYYMMDD-HHMMSS.db`（同一秒内重复创建会自动追加 `-2`、`-3` 后缀），返回名称、大小与创建时间。
+- 恢复步骤：
+
+  ```bash
+  docker compose stop musicx
+  cp ./data/music.db ./data/music.db.bak          # 可选：保留当前库
+  cp ./data/backups/musicx-YYYYMMDD-HHMMSS.db ./data/music.db
+  rm -f ./data/music.db-wal ./data/music.db-shm
+  docker compose start musicx
+  ```
+
+  恢复后封面缓存目录 `covers/` 可以保留（按曲目/专辑/歌手 ID 缓存），也可以删除让其自动重建。
+
+## 测试
+
+```bash
+cd backend
+
+# 单元测试（无需 FFmpeg）
+go test ./internal/media/
+
+# 完整测试（含扫描、转码、权限隔离、播放流与增量扫描的集成测试）
+MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test ./...
+```
+
+- 未设置 `MUSICX_TEST_FFMPEG` / `MUSICX_TEST_FFPROBE` 时会尝试在 `PATH` 中查找；找不到时依赖 FFmpeg 的集成测试会自动跳过。
+- 集成测试位于 `backend/internal/server/`：`auth_test.go`（初始化/登录/CSRF/限流/会话失效/最后管理员/开放注册）、`scan_test.go`（增量扫描、缺失恢复、错误记录）、`e2e_test.go`（目录/搜索/歌词、Range 流、转码、用户隔离与授权、收藏/历史/进度、歌单、备份、后台管理）。
+
+## API 概览
+
+所有接口位于 `/api/v1`，除 `GET` 外的请求必须携带请求头 `X-Requested-With: MusicX`（否则 `403 csrf`）。错误响应形如 `{"error":{"code":"...","message":"..."}}`；分页列表返回 `{items,total,page,page_size}`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 健康检查（无需登录） |
+| GET | `/auth/status` | 是否仍需初始化、是否开放注册 |
+| POST | `/auth/setup` | 首次初始化管理员（仅无用户时） |
+| POST | `/auth/login` / `/auth/logout` | 登录 / 登出 |
+| POST | `/auth/register` | 自助注册（仅开放注册时） |
+| GET/PATCH | `/me` | 当前用户信息与可见音乐库 / 修改昵称 |
+| POST | `/me/password` | 修改密码 |
+| GET | `/home` | 首页聚合数据 |
+| GET | `/libraries` | 当前用户可见的音乐库 |
+| GET | `/tracks`、`/tracks/{id}` | 歌曲列表（支持 `q`、`sort=title\|artist\|album\|recent`、`favorite=true`、`album_id`、`artist_id`、分页）/ 详情 |
+| GET | `/tracks/{id}/stream` \| `/transcode` \| `/cover` \| `/lyrics` | 原生流 / 实时转码 / 封面 / 歌词 |
+| PUT/DELETE | `/tracks/{id}/favorite` | 收藏 / 取消收藏 |
+| POST | `/tracks/{id}/progress` \| `/played` | 保存播放进度 / 记录一次播放 |
+| GET | `/favorites`、`/history`；DELETE `/history` | 收藏列表、播放历史、清空历史 |
+| GET | `/albums`、`/albums/{id}`、`/albums/{id}/cover` | 专辑列表 / 详情 / 封面 |
+| GET | `/artists`、`/artists/{id}`、`/artists/{id}/cover` | 歌手列表 / 详情 / 封面 |
+| GET | `/search?q=` | 搜索歌曲、专辑、歌手 |
+| GET/POST | `/playlists`；GET/PATCH/DELETE `/playlists/{id}` | 歌单列表、创建、详情、编辑、删除 |
+| POST/DELETE | `/playlists/{id}/tracks`、`/playlists/{id}/tracks/{trackId}` | 添加（单曲或 `track_ids` 批量）/ 移除曲目 |
+| PUT | `/playlists/{id}/order` | 调整曲目顺序 |
+| GET | `/playlists/{id}/cover` | 歌单封面 |
+| GET/POST/PATCH/DELETE | `/admin/libraries`、`/admin/libraries/{id}` | 音乐库管理 |
+| POST | `/admin/libraries/{id}/scan` | 触发扫描（`202`，已有扫描进行中返回 `409 scan_running`） |
+| GET | `/admin/scans`、`/admin/scans/{id}`、`/admin/scans/{id}/errors` | 扫描历史、进度、错误明细 |
+| GET/POST/PATCH | `/admin/users`、`/admin/users/{id}` | 用户管理、角色/禁用/密码重置/音乐库授权 |
+| GET/POST | `/admin/backups` | 备份列表 / 创建备份 |
+
+## V1 范围与已知限制
+
+- 不包含：有声书、MV、原生移动端、DLNA、P2P、外部刮削、无缝播放/淡入淡出/均衡器、音源下载。
+- 转码定位通过 `start` 秒偏移实现，前端拖动进度条后会以新偏移重新发起转码流请求；转码流本身不支持字节范围请求，也不走 HTTP 缓存。
+- 旧版浏览器对 FLAC/OGG/M4A 的原生支持不一致时，前端会按 `canPlayType` 判断并自动回退到转码流。
+- 转码与封面抽取需要 FFmpeg；Docker 镜像已内置，本地运行时需自行安装并确保 `ffmpeg` / `ffprobe` 可用。
+- 封面缓存与数据库按单实例设计：同一 `MUSICX_DATA_DIR` 请只运行一个 MusicX 进程。

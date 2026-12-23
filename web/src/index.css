@@ -1,0 +1,390 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+   Theme tokens
+   Every colour is stored as an "R G B" triplet so Tailwind opacity modifiers
+   (for example bg-ink-900/80) keep working across all themes.
+   --------------------------------------------------------------------------- */
+
+/* 琥珀暖夜 — default warm dark theme */
+:root {
+  color-scheme: dark;
+  --c-ink-950: 13 11 9;
+  --c-ink-900: 19 16 13;
+  --c-ink-850: 25 21 16;
+  --c-ink-800: 32 27 21;
+  --c-ink-750: 40 34 27;
+  --c-ink-700: 51 43 34;
+  --c-ink-600: 74 62 50;
+  --c-ink-500: 102 87 74;
+  --c-cream: 245 239 229;
+  --c-sand: 205 191 171;
+  --c-mute: 155 139 120;
+  --c-on-accent: 13 11 9;
+  --c-amber-50: 255 251 235;
+  --c-amber-100: 254 243 199;
+  --c-amber-200: 253 230 138;
+  --c-amber-300: 252 211 77;
+  --c-amber-400: 251 191 36;
+  --c-amber-500: 245 158 11;
+  --c-amber-600: 217 119 6;
+  --c-amber-700: 180 83 9;
+  --c-amber-800: 146 64 14;
+  --c-amber-900: 120 53 15;
+  --c-orange-400: 251 146 60;
+  --c-orange-500: 249 115 22;
+  --c-orange-800: 154 52 18;
+  --c-rose-100: 255 228 230;
+  --c-rose-200: 254 205 211;
+  --c-rose-300: 253 164 175;
+  --c-rose-400: 251 113 133;
+  --c-rose-500: 244 63 94;
+  --c-rose-600: 225 29 72;
+  --c-rose-950: 76 5 25;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 167 243 208;
+  --c-emerald-300: 110 231 183;
+  --c-emerald-400: 52 211 153;
+  --c-emerald-500: 16 185 129;
+  --c-emerald-950: 2 44 34;
+  --c-sky-300: 125 211 252;
+  --c-sky-500: 14 165 233;
+  --c-glow-2: 225 29 72;
+  --c-select-fg: 255 247 237;
+  --c-scrollbar: 61 51 41;
+  --shadow-glow: 0 10px 40px -12px rgba(251, 146, 60, 0.45);
+  --shadow-bar: 0 -12px 40px -20px rgba(0, 0, 0, 0.8);
+}
+
+/* 深海蓝调 — cool blue night */
+html[data-theme='ocean'] {
+  color-scheme: dark;
+  --c-ink-950: 7 11 20;
+  --c-ink-900: 11 18 32;
+  --c-ink-850: 16 26 46;
+  --c-ink-800: 22 36 60;
+  --c-ink-750: 29 47 77;
+  --c-ink-700: 38 60 97;
+  --c-ink-600: 54 82 127;
+  --c-ink-500: 77 107 153;
+  --c-cream: 238 244 255;
+  --c-sand: 184 199 224;
+  --c-mute: 130 151 184;
+  --c-on-accent: 6 15 28;
+  --c-amber-50: 239 248 255;
+  --c-amber-100: 219 238 254;
+  --c-amber-200: 191 226 254;
+  --c-amber-300: 147 210 253;
+  --c-amber-400: 96 189 250;
+  --c-amber-500: 56 165 240;
+  --c-amber-600: 34 134 214;
+  --c-amber-700: 28 108 176;
+  --c-amber-800: 27 90 144;
+  --c-amber-900: 26 76 120;
+  --c-orange-400: 129 140 248;
+  --c-orange-500: 99 102 241;
+  --c-orange-800: 55 48 163;
+  --c-rose-100: 255 228 230;
+  --c-rose-200: 254 205 211;
+  --c-rose-300: 253 164 175;
+  --c-rose-400: 251 113 133;
+  --c-rose-500: 244 63 94;
+  --c-rose-600: 225 29 72;
+  --c-rose-950: 76 5 25;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 167 243 208;
+  --c-emerald-300: 110 231 183;
+  --c-emerald-400: 52 211 153;
+  --c-emerald-500: 16 185 129;
+  --c-emerald-950: 2 44 34;
+  --c-sky-300: 125 211 252;
+  --c-sky-500: 14 165 233;
+  --c-glow-2: 99 102 241;
+  --c-select-fg: 239 248 255;
+  --c-scrollbar: 38 60 97;
+  --shadow-glow: 0 10px 40px -12px rgba(56, 165, 240, 0.48);
+  --shadow-bar: 0 -12px 40px -20px rgba(0, 0, 0, 0.85);
+}
+
+/* 森林青苔 — deep forest green */
+html[data-theme='forest'] {
+  color-scheme: dark;
+  --c-ink-950: 7 16 12;
+  --c-ink-900: 12 23 17;
+  --c-ink-850: 17 32 25;
+  --c-ink-800: 23 42 32;
+  --c-ink-750: 30 53 41;
+  --c-ink-700: 40 68 54;
+  --c-ink-600: 58 94 74;
+  --c-ink-500: 82 122 100;
+  --c-cream: 240 247 239;
+  --c-sand: 191 209 192;
+  --c-mute: 136 161 143;
+  --c-on-accent: 6 21 15;
+  --c-amber-50: 236 253 245;
+  --c-amber-100: 209 250 229;
+  --c-amber-200: 167 243 208;
+  --c-amber-300: 110 231 183;
+  --c-amber-400: 52 211 153;
+  --c-amber-500: 16 185 129;
+  --c-amber-600: 5 150 105;
+  --c-amber-700: 4 120 87;
+  --c-amber-800: 6 95 70;
+  --c-amber-900: 6 78 59;
+  --c-orange-400: 45 212 191;
+  --c-orange-500: 20 184 166;
+  --c-orange-800: 17 94 89;
+  --c-rose-100: 255 228 230;
+  --c-rose-200: 254 205 211;
+  --c-rose-300: 253 164 175;
+  --c-rose-400: 251 113 133;
+  --c-rose-500: 244 63 94;
+  --c-rose-600: 225 29 72;
+  --c-rose-950: 76 5 25;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 167 243 208;
+  --c-emerald-300: 110 231 183;
+  --c-emerald-400: 52 211 153;
+  --c-emerald-500: 16 185 129;
+  --c-emerald-950: 2 44 34;
+  --c-sky-300: 125 211 252;
+  --c-sky-500: 14 165 233;
+  --c-glow-2: 20 184 166;
+  --c-select-fg: 240 247 239;
+  --c-scrollbar: 40 68 54;
+  --shadow-glow: 0 10px 40px -12px rgba(52, 211, 153, 0.42);
+  --shadow-bar: 0 -12px 40px -20px rgba(0, 0, 0, 0.82);
+}
+
+/* 暮霭紫霞 — violet dusk */
+html[data-theme='dusk'] {
+  color-scheme: dark;
+  --c-ink-950: 13 9 18;
+  --c-ink-900: 19 14 27;
+  --c-ink-850: 26 19 38;
+  --c-ink-800: 35 26 51;
+  --c-ink-750: 45 34 65;
+  --c-ink-700: 58 44 82;
+  --c-ink-600: 82 62 113;
+  --c-ink-500: 111 87 143;
+  --c-cream: 247 240 251;
+  --c-sand: 210 194 222;
+  --c-mute: 160 140 178;
+  --c-on-accent: 21 10 31;
+  --c-amber-50: 250 245 255;
+  --c-amber-100: 243 232 255;
+  --c-amber-200: 233 213 255;
+  --c-amber-300: 216 180 254;
+  --c-amber-400: 192 132 252;
+  --c-amber-500: 168 85 247;
+  --c-amber-600: 147 51 234;
+  --c-amber-700: 126 34 206;
+  --c-amber-800: 107 33 168;
+  --c-amber-900: 88 28 135;
+  --c-orange-400: 244 114 182;
+  --c-orange-500: 236 72 153;
+  --c-orange-800: 157 23 77;
+  --c-rose-100: 255 228 230;
+  --c-rose-200: 254 205 211;
+  --c-rose-300: 253 164 175;
+  --c-rose-400: 251 113 133;
+  --c-rose-500: 244 63 94;
+  --c-rose-600: 225 29 72;
+  --c-rose-950: 76 5 25;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 167 243 208;
+  --c-emerald-300: 110 231 183;
+  --c-emerald-400: 52 211 153;
+  --c-emerald-500: 16 185 129;
+  --c-emerald-950: 2 44 34;
+  --c-sky-300: 125 211 252;
+  --c-sky-500: 14 165 233;
+  --c-glow-2: 236 72 153;
+  --c-select-fg: 250 245 255;
+  --c-scrollbar: 58 44 82;
+  --shadow-glow: 0 10px 40px -12px rgba(192, 132, 252, 0.45);
+  --shadow-bar: 0 -12px 40px -20px rgba(5, 2, 10, 0.85);
+}
+
+/* 晨光纸白 — light theme with a warm paper feel */
+html[data-theme='light'] {
+  color-scheme: light;
+  --c-ink-950: 243 237 226;
+  --c-ink-900: 250 246 239;
+  --c-ink-850: 255 253 249;
+  --c-ink-800: 241 233 219;
+  --c-ink-750: 234 223 206;
+  --c-ink-700: 217 204 185;
+  --c-ink-600: 185 169 148;
+  --c-ink-500: 147 129 108;
+  --c-cream: 42 33 24;
+  --c-sand: 91 74 58;
+  --c-mute: 133 115 98;
+  --c-on-accent: 255 250 242;
+  --c-amber-50: 255 247 237;
+  --c-amber-100: 154 47 11;
+  --c-amber-200: 154 47 11;
+  --c-amber-300: 180 83 9;
+  --c-amber-400: 194 65 12;
+  --c-amber-500: 217 72 15;
+  --c-amber-600: 185 58 11;
+  --c-amber-700: 154 47 11;
+  --c-amber-800: 124 45 18;
+  --c-amber-900: 107 36 16;
+  --c-orange-400: 234 88 12;
+  --c-orange-500: 154 52 18;
+  --c-orange-800: 124 45 18;
+  --c-rose-100: 254 226 226;
+  --c-rose-200: 159 18 57;
+  --c-rose-300: 190 18 60;
+  --c-rose-400: 225 29 72;
+  --c-rose-500: 225 29 72;
+  --c-rose-600: 190 18 60;
+  --c-rose-950: 127 29 29;
+  --c-emerald-100: 209 250 229;
+  --c-emerald-200: 4 120 87;
+  --c-emerald-300: 4 120 87;
+  --c-emerald-400: 5 150 105;
+  --c-emerald-500: 16 185 129;
+  --c-emerald-950: 6 78 59;
+  --c-sky-300: 3 105 161;
+  --c-sky-500: 2 132 199;
+  --c-glow-2: 225 29 72;
+  --c-select-fg: 67 20 7;
+  --c-scrollbar: 214 200 181;
+  --shadow-glow: 0 10px 30px -12px rgba(217, 72, 15, 0.38);
+  --shadow-bar: 0 -8px 30px -16px rgba(74, 52, 30, 0.25);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-ink-900 font-sans text-cream antialiased;
+    background-image:
+      radial-gradient(1100px 520px at 88% -8%, rgb(var(--c-amber-500) / 0.11), transparent 62%),
+      radial-gradient(900px 480px at 8% 108%, rgb(var(--c-glow-2) / 0.08), transparent 60%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  ::selection {
+    background: rgb(var(--c-amber-400) / 0.35);
+    color: rgb(var(--c-select-fg));
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-scrollbar)) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--c-scrollbar));
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  input[type='range'] {
+    accent-color: rgb(var(--c-amber-500));
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-ink-700/70 bg-ink-850/80;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-ink-700 bg-ink-900/80 px-3.5 py-2.5 text-sm text-cream placeholder:text-mute/70 outline-none transition focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-sand;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2.5 text-sm font-semibold text-on-accent shadow-glow transition hover:from-amber-300 hover:to-orange-400 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink-600 bg-ink-800 px-4 py-2.5 text-sm font-medium text-cream transition hover:border-ink-500 hover:bg-ink-750 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-sand transition hover:bg-ink-800 hover:text-cream active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm font-medium text-rose-300 transition hover:bg-rose-500/20 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-9 w-9 flex-none items-center justify-center rounded-full text-sand transition hover:bg-ink-700/70 hover:text-cream disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .page-title {
+    @apply text-2xl font-bold tracking-tight text-cream md:text-3xl;
+  }
+
+  .link-quiet {
+    @apply text-sand transition hover:text-amber-300;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .line-clamp-2 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Playing indicator bars */
+.eq-bar {
+  transform-origin: bottom;
+  animation: equalize 0.9s ease-in-out infinite;
+}
+
+@keyframes equalize {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}

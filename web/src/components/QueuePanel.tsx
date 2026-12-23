@@ -1,0 +1,100 @@
+import { ListMusic, Trash2, X } from 'lucide-react'
+import { formatTime } from '../lib/format'
+import { usePlayer } from '../stores/player'
+import { useUI } from '../stores/ui'
+import { ArtistLinks } from './ArtistLinks'
+import { Cover } from './ui'
+
+export function QueuePanel() {
+  const open = useUI((s) => s.queueOpen)
+  const setOpen = useUI((s) => s.setQueueOpen)
+  const queue = usePlayer((s) => s.queue)
+  const index = usePlayer((s) => s.index)
+  const playing = usePlayer((s) => s.playing)
+
+  if (!open) return null
+
+  return (
+    <aside className="fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-ink-700/80 bg-ink-900/95 shadow-2xl backdrop-blur-xl md:w-[400px]">
+      <div className="flex h-14 flex-none items-center justify-between border-b border-ink-700/60 px-5 md:h-16">
+        <div className="flex items-center gap-2 text-sm font-semibold text-cream">
+          <ListMusic size={17} className="text-amber-400" />
+          播放队列
+          <span className="text-xs font-normal text-mute">{queue.length} 首</span>
+        </div>
+        <div className="flex items-center gap-1">
+          {queue.length > 0 ? (
+            <button
+              type="button"
+              className="icon-btn h-8 w-8 hover:!bg-rose-500/15 hover:!text-rose-300"
+              onClick={() => usePlayer.getState().clearQueue()}
+              aria-label="清空播放队列"
+              title="清空播放队列"
+            >
+              <Trash2 size={15} />
+            </button>
+          ) : null}
+          <button type="button" className="icon-btn -mr-2 h-8 w-8" onClick={() => setOpen(false)} aria-label="关闭播放队列">
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2 pb-40 pt-2">
+        {queue.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-20 text-mute">
+            <ListMusic size={28} className="text-ink-500" />
+            <span className="text-sm">播放队列是空的</span>
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            {queue.map((track, i) => {
+              const isCurrent = i === index
+              return (
+                <div
+                  key={`${track.id}-${i}`}
+                  className={`group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition ${
+                    isCurrent ? 'bg-ink-800/80' : 'hover:bg-ink-800/50'
+                  }`}
+                  onClick={() => usePlayer.getState().playAt(i)}
+                >
+                  <div className="flex h-9 w-5 flex-none items-center justify-center text-xs tabular-nums text-mute">
+                    {isCurrent && playing ? (
+                      <span className="flex h-3.5 items-end gap-[2px]" aria-label="正在播放">
+                        <span className="eq-bar h-full w-[2.5px] rounded-full bg-amber-400" />
+                        <span className="eq-bar h-full w-[2.5px] rounded-full bg-amber-400" style={{ animationDelay: '160ms' }} />
+                        <span className="eq-bar h-full w-[2.5px] rounded-full bg-amber-400" style={{ animationDelay: '320ms' }} />
+                      </span>
+                    ) : (
+                      i + 1
+                    )}
+                  </div>
+                  <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-10 w-10 flex-none" rounded="rounded-lg" />
+                  <div className="min-w-0 flex-1">
+                    <div className={`truncate text-sm font-medium ${isCurrent ? 'text-amber-300' : 'text-cream'}`}>{track.title}</div>
+                    <div className="mt-0.5 truncate text-xs text-mute">
+                      <ArtistLinks track={track} onNavigate={() => setOpen(false)} />
+                    </div>
+                  </div>
+                  <span className="flex-none text-xs tabular-nums text-mute">{formatTime(track.duration_ms / 1000)}</span>
+                  <button
+                    type="button"
+                    className="icon-btn h-8 w-8 flex-none opacity-0 transition group-hover:opacity-100 hover:!bg-rose-500/15 hover:!text-rose-300 max-md:opacity-100"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      usePlayer.getState().removeFromQueue(i)
+                    }}
+                    aria-label="从队列移除"
+                    title="从队列移除"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+}

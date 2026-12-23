@@ -1,0 +1,38 @@
+services:
+  musicx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GOPROXY: "${GOPROXY:-https://proxy.golang.org,direct}"
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmjs.org/}"
+    image: musicx:latest
+    container_name: musicx
+    restart: unless-stopped
+    # Container user. Defaults to the image's non-root "musicx" user (100:101).
+    # Set MUSICX_UID / MUSICX_GID to the owner of your media directory if needed.
+    user: "${MUSICX_UID:-100}:${MUSICX_GID:-101}"
+    ports:
+      - "${MUSICX_PORT:-8008}:8080"
+    environment:
+      # Optional: bootstrap the first admin account non-interactively.
+      # Leave unset to use the first-run setup page instead.
+      MUSICX_ADMIN_USER: "${MUSICX_ADMIN_USER:-admin}"
+      MUSICX_ADMIN_PASSWORD: "${MUSICX_ADMIN_PASSWORD:-}"
+      MUSICX_AUTO_SCAN: "${MUSICX_AUTO_SCAN:-true}"
+      MUSICX_MAX_TRANSCODES: "${MUSICX_MAX_TRANSCODES:-2}"
+      MUSICX_MAX_TRANSCODES_PER_USER: "${MUSICX_MAX_TRANSCODES_PER_USER:-1}"
+      MUSICX_SESSION_TTL_DAYS: "${MUSICX_SESSION_TTL_DAYS:-30}"
+      MUSICX_ALLOW_OPEN_REGISTRATION: "${MUSICX_ALLOW_OPEN_REGISTRATION:-false}"
+      MUSICX_LOG_LEVEL: "${MUSICX_LOG_LEVEL:-info}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      # Your music collection is mounted read-only.
+      - "${MUSICX_MEDIA_PATH:-./media}:/media:ro"
+      # Database, cover cache and backups.
+      - "${MUSICX_DATA_PATH:-./data}:/data"
+    # Increase only if you see ffprobe/ffmpeg failures on very large libraries.
+    # ulimits:
+    #   nofile:
+    #     soft: 65536
+    #     hard: 65536

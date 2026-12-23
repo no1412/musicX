@@ -1,0 +1,198 @@
+export type Role = 'admin' | 'user'
+
+export interface User {
+  id: string
+  username: string
+  display_name: string
+  role: Role
+  disabled: boolean
+  created_at: number
+  updated_at: number
+  library_ids?: string[]
+}
+
+export interface Library {
+  id: string
+  name: string
+  root_path: string
+  track_count: number
+  user_ids?: string[]
+  created_at: number
+  updated_at: number
+  scanning: boolean
+}
+
+export interface Track {
+  id: string
+  library_id: string
+  title: string
+  artist_display: string
+  artists: string[]
+  artist_ids: string[]
+  album_id: string
+  album_title: string
+  album_artist: string
+  disc_no: number
+  track_no: number
+  year: number
+  duration_ms: number
+  bitrate: number
+  sample_rate: number
+  bit_depth: number
+  channels: number
+  format: string
+  codec: string
+  genre: string
+  has_cover: boolean
+  is_favorite: boolean
+  progress_ms: number
+  created_at: number
+  updated_at: number
+}
+
+export interface AlbumSummary {
+  id: string
+  title: string
+  album_artist: string
+  year: number
+  track_count: number
+  duration_ms: number
+}
+
+export interface ArtistSummary {
+  id: string
+  name: string
+  track_count: number
+  album_count: number
+}
+
+export interface PlaylistSummary {
+  id: string
+  name: string
+  description: string
+  track_count: number
+  created_at: number
+  updated_at: number
+}
+
+export interface Playlist extends PlaylistSummary {
+  tracks: Track[]
+}
+
+export interface HistoryEntry {
+  id: string
+  track: Track
+  played_at: number
+  ms_played: number
+}
+
+export interface Paged<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface HomeStats {
+  tracks: number
+  albums: number
+  artists: number
+  playlists: number
+}
+
+export interface HomeData {
+  stats: HomeStats
+  recent_tracks: Track[]
+  albums: AlbumSummary[]
+  playlists: PlaylistSummary[]
+  history: HistoryEntry[]
+  continue_listening: Track[]
+}
+
+export interface AlbumDetail {
+  album: AlbumSummary
+  tracks: Track[]
+}
+
+export interface ArtistDetail {
+  artist: ArtistSummary
+  albums: AlbumSummary[]
+  tracks: Track[]
+}
+
+export interface SearchResult {
+  query: string
+  tracks: Track[]
+  albums: AlbumSummary[]
+  artists: ArtistSummary[]
+}
+
+export interface AuthStatus {
+  setup_required: boolean
+  registration_open: boolean
+}
+
+export interface MeResponse {
+  user: User
+  libraries: Library[]
+}
+
+export interface LyricsResponse {
+  track_id: string
+  lyrics: string
+}
+
+export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed'
+
+export interface ScanJob {
+  id: string
+  library_id: string
+  library_name?: string
+  status: ScanStatus
+  total: number
+  processed: number
+  added: number
+  updated: number
+  skipped: number
+  missing: number
+  errors: number
+  current_path: string
+  message: string
+  started_at: number
+  finished_at: number
+  created_at: number
+}
+
+export interface ScanError {
+  id: number
+  job_id: string
+  path: string
+  message: string
+  created_at: number
+}
+
+export interface ScanDetail {
+  job: ScanJob
+  errors: ScanError[]
+}
+
+export interface ScanListResponse {
+  items: ScanJob[]
+  active_library?: string
+}
+
+export interface HealthInfo {
+  status: string
+  version: string
+  time: number
+}
+
+export interface BackupListResponse {
+  items: BackupInfo[]
+}
+
+export interface BackupInfo {
+  name: string
+  size_bytes: number
+  created_at: number
+}
