@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 // Query-key roots that show library content. Toggling a favorite or editing a
 // playlist can affect any of them, so components invalidate the whole group.
-const LIBRARY_KEYS = new Set(['home', 'tracks', 'favorites', 'history', 'albums', 'album', 'artists', 'artist', 'playlists', 'playlist', 'search'])
+const LIBRARY_KEYS = new Set(['home', 'tracks', 'track', 'favorites', 'history', 'albums', 'album', 'artists', 'artist', 'playlists', 'playlist', 'search'])
 
 /** Invalidates all library-content queries (tracks, albums, playlists, home …). */
 export function invalidateLibrary(qc: QueryClient): Promise<void> {

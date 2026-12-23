@@ -22,6 +22,9 @@ interface UIState {
   setQueueOpen: (open: boolean) => void
   pickerTrack: Track | null
   openPicker: (track: Track | null) => void
+  /** Fullscreen immersive "now playing" experience. */
+  immersiveOpen: boolean
+  setImmersiveOpen: (open: boolean) => void
   theme: ThemeId
   setTheme: (theme: ThemeId) => void
 }
@@ -44,6 +47,9 @@ export const useUI = create<UIState>((set, get) => ({
   setQueueOpen: (open) => set({ queueOpen: open, lyricsOpen: open ? false : get().lyricsOpen }),
   pickerTrack: null,
   openPicker: (track) => set({ pickerTrack: track }),
+  immersiveOpen: false,
+  setImmersiveOpen: (open) =>
+    set(open ? { immersiveOpen: true, lyricsOpen: false, queueOpen: false, sidebarOpen: false } : { immersiveOpen: false }),
   theme: getStoredTheme(),
   setTheme: (theme) => {
     applyTheme(theme)

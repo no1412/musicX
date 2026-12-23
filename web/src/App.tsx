@@ -8,6 +8,7 @@ import { FullScreenLoader } from './components/ui'
 import { LoginPage, SetupPage } from './pages/LoginPage'
 import { HomePage } from './pages/HomePage'
 import { SongsPage } from './pages/SongsPage'
+import { TrackDetailPage } from './pages/TrackDetailPage'
 import { AlbumsPage } from './pages/AlbumsPage'
 import { AlbumDetailPage } from './pages/AlbumDetailPage'
 import { ArtistsPage } from './pages/ArtistsPage'
@@ -80,6 +81,7 @@ export default function App() {
       >
         <Route index element={<HomePage />} />
         <Route path="songs" element={<SongsPage />} />
+        <Route path="songs/:id" element={<TrackDetailPage />} />
         <Route path="albums" element={<AlbumsPage />} />
         <Route path="albums/:id" element={<AlbumDetailPage />} />
         <Route path="artists" element={<ArtistsPage />} />

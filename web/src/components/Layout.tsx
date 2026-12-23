@@ -31,6 +31,7 @@ import { PlayerBar } from './PlayerBar'
 import { LyricsPanel } from './LyricsPanel'
 import { QueuePanel } from './QueuePanel'
 import { PlaylistPicker } from './PlaylistPicker'
+import { ImmersivePlayer } from './ImmersivePlayer'
 import { Toasts } from './ui'
 
 interface NavItemDef {
@@ -319,6 +320,7 @@ export function Layout() {
       <LyricsPanel />
       <QueuePanel />
       <PlaylistPicker />
+      <ImmersivePlayer />
       <Toasts />
     </div>
   )

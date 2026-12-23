@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Download, Heart, ListPlus, Play, SkipForward, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Heart, ListPlus, Pause, Play, SkipForward, X } from 'lucide-react'
 import type { Track } from '../lib/types'
 import { del, errorMessage, put } from '../lib/api'
 import { downloadUrl, formatTime } from '../lib/format'
@@ -75,34 +75,61 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
 
   return (
     <div
-      className={`group grid cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 transition md:gap-3 md:px-3 ${
+      className={`group grid items-center gap-2 rounded-xl px-2 py-1.5 transition md:gap-3 md:px-3 ${
         inPlaylist ? COLS_PLAYLIST : COLS_DEFAULT
       } ${isCurrent ? 'bg-ink-800/70' : 'hover:bg-ink-800/50'}`}
-      onClick={() => onPlay(track)}
     >
-      <div className="flex h-9 w-8 items-center justify-center">
+      <button
+        type="button"
+        className="flex h-9 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:bg-ink-700/70"
+        aria-label={isCurrent && isPlaying ? `暂停 ${track.title}` : `播放 ${track.title}`}
+        title={isCurrent && isPlaying ? '暂停' : '播放'}
+        onClick={() => onPlay(track)}
+      >
         {isCurrent && isPlaying ? (
-          <Equalizer />
+          <>
+            <span className="group-hover:hidden">
+              <Equalizer />
+            </span>
+            <Pause size={15} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
+          </>
         ) : (
           <>
-            <span className={`flex items-center justify-center text-sm tabular-nums text-mute ${isCurrent ? '' : 'group-hover:hidden'}`}>
+            <span
+              className={`flex items-center justify-center text-sm tabular-nums group-hover:hidden ${
+                isCurrent ? 'text-amber-400' : 'text-mute'
+              }`}
+            >
               {isCurrent ? (
-                <Play size={13} className="text-amber-400" fill="currentColor" />
+                <Play size={14} fill="currentColor" />
               ) : showIndex ? (
                 index + 1
               ) : (
                 <Play size={12} className="opacity-0" />
               )}
             </span>
-            <Play size={15} className="hidden text-cream group-hover:block" fill="currentColor" />
+            <Play size={15} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
           </>
         )}
-      </div>
+      </button>
 
       <div className="flex min-w-0 items-center gap-3">
-        <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-10 w-10 flex-none" rounded="rounded-lg" />
+        <Link
+          to={`/songs/${encodeURIComponent(track.id)}`}
+          className="flex-none overflow-hidden rounded-lg"
+          aria-label={`查看歌曲 ${track.title}`}
+        >
+          <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-10 w-10 flex-none" rounded="rounded-lg" />
+        </Link>
         <div className="min-w-0">
-          <div className={`truncate text-sm font-medium ${isCurrent ? 'text-amber-300' : 'text-cream'}`}>{track.title}</div>
+          <Link
+            to={`/songs/${encodeURIComponent(track.id)}`}
+            className={`block truncate text-sm font-medium transition hover:text-amber-300 hover:underline underline-offset-2 ${
+              isCurrent ? 'text-amber-300' : 'text-cream'
+            }`}
+          >
+            {track.title}
+          </Link>
           <div className="mt-0.5 truncate text-xs text-mute">
             <ArtistLinks track={track} />
           </div>
