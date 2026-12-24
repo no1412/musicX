@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -86,7 +89,17 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     var showLyrics by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    var confirmClearQueue by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf<Float?>(null) }
+    val queueListState = rememberLazyListState()
+
+    LaunchedEffect(showQueue, state.index, state.queue.size) {
+        if (showQueue && state.queue.isNotEmpty()) {
+            val target = (state.index - 2).coerceAtLeast(0).coerceAtMost(state.queue.lastIndex)
+            queueListState.scrollToItem(target)
+        }
+    }
 
     val track = state.current
     if (track == null) {
@@ -263,6 +276,13 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         ) {
             IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.PlaylistAdd, contentDescription = "添加到歌单") }
             IconButton(onClick = { showLyrics = true }) { Icon(Icons.Default.Lyrics, contentDescription = "歌词") }
+            IconButton(onClick = { showSleepTimer = true }) {
+                Icon(
+                    Icons.Default.Bedtime,
+                    contentDescription = "定时关闭",
+                    tint = if (state.sleepTimerRemainingMs > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "歌曲信息") }
         }
         Spacer(Modifier.height(16.dp))
@@ -281,12 +301,17 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     if (state.isLazy) {
                         Text("随机队列", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
+                    if (state.queue.isNotEmpty()) {
+                        TextButton(onClick = { confirmClearQueue = true }) {
+                            Text("清空", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (state.queue.isEmpty()) {
                     EmptyBox("队列为空")
                 } else {
-                    LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 520.dp), state = queueListState) {
                         itemsIndexed(state.queue, key = { index, t -> "${t.id}_$index" }) { index, qTrack ->
                             val current = index == state.index
                             val cover = remember(qTrack.id) {
@@ -338,6 +363,60 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
     if (showInfo) {
         TrackInfoDialog(track = track, onDismiss = { showInfo = false })
+    }
+    if (showSleepTimer) {
+        SleepTimerSheet(
+            remainingMs = state.sleepTimerRemainingMs,
+            onDismiss = { showSleepTimer = false },
+            onSelect = {
+                container.playback.setSleepTimer(it)
+                showSleepTimer = false
+                Toast.makeText(
+                    context,
+                    if (it > 0) "将在 $it 分钟后暂停播放" else "已关闭定时关闭",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+        )
+    }
+    if (confirmClearQueue) {
+        AlertDialog(
+            onDismissRequest = { confirmClearQueue = false },
+            title = { Text("清空播放队列") },
+            text = { Text("将停止当前播放并清空队列，确定继续吗？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearQueue = false
+                    showQueue = false
+                    container.playback.clearQueue()
+                }) { Text("清空", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearQueue = false }) { Text("取消") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerSheet(remainingMs: Long, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("定时关闭", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (remainingMs > 0) "剩余 ${formatDuration(remainingMs)} 后自动暂停播放"
+                else "到点后自动暂停播放，不会清空队列",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            listOf(0 to "关闭定时", 15 to "15 分钟", 30 to "30 分钟", 45 to "45 分钟", 60 to "60 分钟").forEach { (minutes, label) ->
+                TextButton(
+                    onClick = { onSelect(minutes) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(label) }
+            }
+        }
     }
 }
 

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +51,12 @@ class PlaybackManagerRestoreTest {
         assertTrue(state.shuffle)
         assertEquals(RepeatMode.All, state.repeat)
 
+        // Clearing the queue stops the track and leaves no active queue.
+        manager.clearQueue()
+        assertNull(manager.state.value.current)
+        assertTrue(manager.state.value.queue.isEmpty())
+        assertFalse(manager.state.value.isPlaying)
+
         // Position at the very end should restart from the beginning rather than resume at EOF.
         store.save(
             "http://192.168.1.12:8008",
@@ -80,6 +87,22 @@ class PlaybackManagerRestoreTest {
         assertEquals(0, manager.resumePositionMs(2_000, 200_000))
         assertEquals(42_000, manager.resumePositionMs(42_000, 200_000))
         assertEquals(0, manager.resumePositionMs(195_000, 200_000))
+        manager.detach(save = false)
+    }
+
+    @Test
+    fun sleepTimerCanBeSetAndCancelled() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = PlaybackManager(
+            context,
+            ApiClient(context),
+            AppPrefs(context),
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+        manager.setSleepTimer(30)
+        assertTrue(manager.state.value.sleepTimerRemainingMs in (29 * 60_000L)..(30 * 60_000L))
+        manager.setSleepTimer(0)
+        assertEquals(0L, manager.state.value.sleepTimerRemainingMs)
         manager.detach(save = false)
     }
 }

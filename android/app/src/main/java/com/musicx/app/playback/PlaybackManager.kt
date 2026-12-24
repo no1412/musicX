@@ -52,6 +52,7 @@ data class PlaybackUiState(
     val repeat: RepeatMode = RepeatMode.Off,
     val error: String? = null,
     val isLazy: Boolean = false,
+    val sleepTimerRemainingMs: Long = 0,
 )
 
 @OptIn(UnstableApi::class)
@@ -158,6 +159,8 @@ class PlaybackManager(
     private var lazyLoading: Boolean = false
     private var seekJob: Job? = null
     private var retryJob: Job? = null
+    private var sleepJob: Job? = null
+    private var sleepTimerEndsAtMs: Long = 0L
     private var completionHandled: Boolean = false
     private var suppressFlushTrackId: String? = null
 
@@ -296,6 +299,7 @@ class PlaybackManager(
         loadSeq++
         seekJob?.cancel()
         retryJob?.cancel()
+        cancelSleepTimer()
         runCatching { exo.stop() }
         runCatching { exo.clearMediaItems() }
         runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
@@ -317,6 +321,57 @@ class PlaybackManager(
             snapshotStore.clear(server, user)
             attach(server, user)
         }
+    }
+
+    fun clearQueue() {
+        val s = _state.value
+        if (s.current != null) flushProgress(force = true)
+        loadSeq++
+        seekJob?.cancel()
+        retryJob?.cancel()
+        cancelSleepTimer()
+        runCatching { exo.stop() }
+        runCatching { exo.clearMediaItems() }
+        runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
+        hasSource = false
+        readyOnce = false
+        pendingStartMs = 0
+        offsetMs = 0
+        originalQueue = emptyList()
+        lazySeed = 0
+        lazyTotal = 0
+        lazyLastPage = 0
+        lazyLoading = false
+        artworkBytes = null
+        suppressFlushTrackId = null
+        completionHandled = false
+        _state.value = PlaybackUiState(bitrateKbps = prefs.bitrateKbps)
+        saveSnapshot()
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        _state.update { it.copy(sleepTimerRemainingMs = 0) }
+        if (minutes <= 0) return
+        val durationMs = minutes * 60_000L
+        val endAt = System.currentTimeMillis() + durationMs
+        sleepTimerEndsAtMs = endAt
+        _state.update { it.copy(sleepTimerRemainingMs = durationMs) }
+        sleepJob = scope.launch {
+            delay(durationMs)
+            if (sleepTimerEndsAtMs == endAt) {
+                pause()
+                sleepTimerEndsAtMs = 0L
+                sleepJob = null
+                _state.update { it.copy(sleepTimerRemainingMs = 0) }
+            }
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        sleepJob = null
+        sleepTimerEndsAtMs = 0L
     }
 
     fun setBitrate(kbps: Int) {
@@ -887,6 +942,12 @@ class PlaybackManager(
 
     private fun tick() {
         if (!attached) return
+        if (sleepTimerEndsAtMs > 0L) {
+            val remaining = (sleepTimerEndsAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            if (_state.value.sleepTimerRemainingMs != remaining) {
+                _state.update { it.copy(sleepTimerRemainingMs = remaining) }
+            }
+        }
         val s = _state.value
         if (s.current != null && hasSource) {
             val pos = logicalPositionMs()

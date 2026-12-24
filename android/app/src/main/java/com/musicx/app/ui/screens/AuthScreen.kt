@@ -25,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,20 +48,32 @@ import kotlinx.coroutines.delay
 @Composable
 fun AuthScreen(
     state: SessionState,
-    onConnect: (String) -> Unit,
-    onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String) -> Unit,
-    onForgetServer: () -> Unit,
+    onLogin: (server: String, username: String, password: String) -> Unit,
+    onRegister: (server: String, username: String, displayName: String, password: String) -> Unit,
 ) {
-    val showServerForm = state.authStatus == null
+    var server by remember(state.serverUrl) { mutableStateOf(state.serverUrl.ifBlank { "http://" }) }
+    var username by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var registerMode by remember { mutableStateOf(false) }
+    var passwordFocused by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
+
+    // When the IME opens, keep the password field and primary action above it.
+    LaunchedEffect(passwordFocused) {
+        if (passwordFocused) {
+            delay(280)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
             .imePadding()
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -73,7 +84,7 @@ fun AuthScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(64.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -81,182 +92,120 @@ fun AuthScreen(
                     Icons.Default.MusicNote,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(36.dp),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
             Text("MusicX", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 "自托管音乐库客户端",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(20.dp))
 
-            if (showServerForm) {
-                ServerForm(state, onConnect)
-            } else {
-                val status = state.authStatus!!
-                if (status.setupRequired) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = server,
+                    onValueChange = { server = it },
+                    label = { Text("服务器地址") },
+                    placeholder = { Text("http://192.168.1.12:8008") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.submitting,
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("用户名") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.submitting,
+                )
+                if (registerMode) {
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it },
+                        label = { Text("昵称（可选）") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("系统尚未初始化", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "请先用浏览器打开 ${state.serverUrl} 创建管理员账号，然后再回到这里登录。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedButton(onClick = { onConnect(state.serverUrl) }) { Text("已初始化，重新检查") }
-                        }
-                    }
-                } else {
-                    LoginForm(state, scrollState, onLogin, onRegister)
+                        enabled = !state.submitting,
+                    )
                 }
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onForgetServer) { Text("更换服务器") }
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { passwordFocused = it.isFocused },
+                    enabled = !state.submitting,
+                )
             }
-        }
-    }
-}
 
-@Composable
-private fun ServerForm(state: SessionState, onConnect: (String) -> Unit) {
-    var url by remember { mutableStateOf(state.serverUrl.ifBlank { "http://" }) }
-    Text(
-        "连接你的 MusicX 服务器",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Spacer(Modifier.height(12.dp))
-    OutlinedTextField(
-        value = url,
-        onValueChange = { url = it },
-        label = { Text("服务器地址") },
-        placeholder = { Text("http://192.168.1.12:8008") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !state.connecting,
-    )
-    if (!state.error.isNullOrBlank()) {
-        Spacer(Modifier.height(8.dp))
-        Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    }
-    Spacer(Modifier.height(16.dp))
-    Button(
-        onClick = { onConnect(url) },
-        enabled = !state.connecting && url.isNotBlank(),
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-        if (state.connecting) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.height(0.dp))
-        } else {
-            Text("连接服务器")
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Text(
-        "支持局域网 HTTP 或 HTTPS 反向代理地址",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
-}
+            if (state.authStatus?.setupRequired == true && !state.submitting) {
+                Spacer(Modifier.height(10.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("系统尚未初始化", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "请先用浏览器打开 ${state.serverUrl} 创建管理员账号，完成后再次点击登录。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
 
-@Composable
-private fun LoginForm(
-    state: SessionState,
-    scrollState: ScrollState,
-    onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String) -> Unit,
-) {
-    var registerMode by remember { mutableStateOf(false) }
-    var username by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordFocused by remember { mutableStateOf(false) }
+            if (!state.error.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    state.error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
-    // When the IME opens, keep the password field and login button above it.
-    LaunchedEffect(passwordFocused) {
-        if (passwordFocused) {
-            delay(280)
-            scrollState.animateScrollTo(scrollState.maxValue)
-        }
-    }
-
-    Text(
-        state.serverUrl,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(12.dp))
-    Text(
-        if (registerMode) "注册账号" else "登录",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Spacer(Modifier.height(12.dp))
-    OutlinedTextField(
-        value = username,
-        onValueChange = { username = it },
-        label = { Text("用户名") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !state.submitting,
-    )
-    if (registerMode) {
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = displayName,
-            onValueChange = { displayName = it },
-            label = { Text("昵称（可选）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.submitting,
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    OutlinedTextField(
-        value = password,
-        onValueChange = { password = it },
-        label = { Text("密码") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { passwordFocused = it.isFocused },
-        enabled = !state.submitting,
-    )
-    if (!state.error.isNullOrBlank()) {
-        Spacer(Modifier.height(8.dp))
-        Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    }
-    Spacer(Modifier.height(16.dp))
-    Button(
-        onClick = {
-            if (registerMode) onRegister(username, displayName, password) else onLogin(username, password)
-        },
-        enabled = !state.submitting,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-        if (state.submitting) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        } else {
-            Text(if (registerMode) "注册并登录" else "登录")
-        }
-    }
-    if (state.authStatus?.registrationOpen == true) {
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = {
-            registerMode = !registerMode
-        }) {
-            Text(if (registerMode) "已有账号？返回登录" else "没有账号？注册")
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    if (registerMode) {
+                        onRegister(server, username, displayName, password)
+                    } else {
+                        onLogin(server, username, password)
+                    }
+                },
+                enabled = !state.submitting && server.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                if (state.submitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(if (registerMode) "注册并登录" else "登录")
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = { registerMode = !registerMode }, enabled = !state.submitting) {
+                Text(if (registerMode) "已有账号？返回登录" else "没有账号？注册")
+            }
+            Text(
+                "支持局域网 HTTP 或 HTTPS 反向代理地址，登录会自动连接或切换服务器",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

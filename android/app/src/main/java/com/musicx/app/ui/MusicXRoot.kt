@@ -97,10 +97,8 @@ fun MusicXRoot(container: AppContainer) {
                     session.user != null -> MainScaffold(session)
                     else -> AuthScreen(
                         state = session,
-                        onConnect = { container.session.connectServer(it) },
-                        onLogin = { u, p -> container.session.login(u, p) },
-                        onRegister = { u, d, p -> container.session.register(u, d, p) },
-                        onForgetServer = { container.session.forgetServer() },
+                        onLogin = { server, u, p -> container.session.loginWithServer(server, u, p) },
+                        onRegister = { server, u, d, p -> container.session.registerWithServer(server, u, d, p) },
                     )
                 }
             }

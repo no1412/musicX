@@ -136,6 +136,87 @@ class SessionManager(
         }
     }
 
+    /** Single-page auth: connect/switch server if needed, then login in one step. */
+    fun loginWithServer(serverInput: String, username: String, password: String) {
+        submitAuth(serverInput, username, password, register = false, displayName = "")
+    }
+
+    /** Single-page auth: connect/switch server if needed, then register + login in one step. */
+    fun registerWithServer(serverInput: String, username: String, displayName: String, password: String) {
+        submitAuth(serverInput, username, password, register = true, displayName = displayName.trim())
+    }
+
+    private fun submitAuth(
+        serverInput: String,
+        username: String,
+        password: String,
+        register: Boolean,
+        displayName: String,
+    ) {
+        val normalized = normalizeServerUrl(serverInput)
+        if (normalized == null) {
+            _state.update { it.copy(error = "服务器地址无效，请输入如 http://192.168.1.12:8008") }
+            return
+        }
+        if (username.isBlank() || password.isBlank()) {
+            _state.update { it.copy(error = "请输入用户名和密码") }
+            return
+        }
+        scope.launch {
+            _state.update { it.copy(submitting = true, error = null) }
+            try {
+                val currentBase = api.baseUrl.trim().trimEnd('/')
+                val serverChanged = normalized != currentBase
+                val needsStatus = serverChanged || _state.value.authStatus == null
+                if (serverChanged) {
+                    onSessionCleared?.invoke()
+                    api.cookieJar.clear()
+                }
+                api.setBaseUrl(normalized)
+                if (needsStatus) {
+                    _state.update { it.copy(serverUrl = normalized, authStatus = null) }
+                    api.health()
+                    val status = api.authStatus()
+                    prefs.serverUrl = normalized
+                    _state.update { it.copy(serverUrl = normalized, authStatus = status) }
+                    if (status.setupRequired) {
+                        _state.update {
+                            it.copy(
+                                submitting = false,
+                                error = "系统尚未初始化管理员，请先用浏览器打开 $normalized 创建管理员，完成后再次点击登录",
+                            )
+                        }
+                        return@launch
+                    }
+                    if (register && !status.registrationOpen) {
+                        _state.update { it.copy(submitting = false, error = "当前服务器未开放注册，请联系管理员创建账号") }
+                        return@launch
+                    }
+                } else {
+                    prefs.serverUrl = normalized
+                }
+                if (register) {
+                    api.register(username.trim(), displayName, password)
+                } else {
+                    api.login(username.trim(), password)
+                }
+                val me = api.me()
+                _state.update {
+                    it.copy(
+                        submitting = false,
+                        serverUrl = normalized,
+                        user = me.user,
+                        libraries = me.libraries,
+                        error = null,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { it.copy(submitting = false, error = friendly(e)) }
+            }
+        }
+    }
+
     fun register(username: String, displayName: String, password: String) {
         if (username.isBlank() || password.isBlank()) {
             _state.update { it.copy(error = "请填写用户名和密码") }

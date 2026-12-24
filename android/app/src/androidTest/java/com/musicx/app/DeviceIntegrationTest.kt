@@ -45,15 +45,11 @@ class DeviceIntegrationTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as MusicXApp
         val playback = app.container.playback
 
-        // Server setup screen.
-        compose.waitUntil(20_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        // Single-page auth: server address + username + password.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size >= 3 }
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(server!!)
-        compose.onNodeWithText("连接服务器").performClick()
-
-        // Login form.
-        compose.waitUntil(20_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size >= 2 }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(user!!)
-        compose.onAllNodes(hasSetTextAction())[1].performTextInput(pass!!)
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput(user!!)
+        compose.onAllNodes(hasSetTextAction())[2].performTextInput(pass!!)
         compose.onAllNodes(hasText("登录") and hasClickAction())[0].performClick()
         compose.waitUntil(30_000) { compose.onAllNodesWithText("随机播放全部").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("随机播放全部").assertIsDisplayed()

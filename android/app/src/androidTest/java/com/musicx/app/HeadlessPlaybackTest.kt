@@ -51,12 +51,10 @@ class HeadlessPlaybackTest {
         val playback = container.playback
         fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
-        // Connect + login + persisted cookie session.
-        session.connectServer(server!!)
-        assertTrue("server connection failed", waitUntil(30_000) { session.state.value.authStatus != null || session.state.value.error != null })
-        assertTrue("connect error: ${session.state.value.error}", session.state.value.authStatus != null)
-        session.login(user!!, pass!!)
+        // Single-page auth: connect + login + persisted cookie session.
+        session.loginWithServer(server!!, user!!, pass!!)
         assertTrue("login failed: ${session.state.value.error}", waitUntil(30_000) { session.state.value.user != null })
+        assertTrue("auth status missing", session.state.value.authStatus != null)
         val me = session.state.value
         assertNotNull(me.user)
         assertTrue(me.libraries.isNotEmpty())
@@ -98,6 +96,10 @@ class HeadlessPlaybackTest {
         val pausedPos = playback.state.value.positionMs
         Thread.sleep(1200)
         assertTrue("position moved while paused", kotlin.math.abs(playback.state.value.positionMs - pausedPos) < 1500)
+        // Progress flush is batched by the server every 4 seconds.
+        Thread.sleep(6000)
+        val synced = runBlocking { container.api.track(native.id) }
+        assertTrue("progress not synced: ${synced.progressMs}", synced.progressMs in 50_000..95_000)
         onMain { playback.togglePlayPause() }
         assertTrue("resume failed", waitUntil(15_000) {
             playback.state.value.isPlaying && playback.state.value.positionMs > pausedPos + 800
@@ -141,6 +143,12 @@ class HeadlessPlaybackTest {
         val notifications = shell(instrumentation, "dumpsys notification --noredact")
         assertTrue("media notification not posted", notifications.contains("com.musicx.app"))
         assertTrue("media notification missing title", notifications.contains("Love is.. I"))
+
+        // Queue clear stops playback and removes the service while keeping the account attached.
+        onMain { playback.clearQueue() }
+        assertTrue("queue not cleared", waitUntil(8_000) {
+            playback.state.value.current == null && playback.state.value.queue.isEmpty() && !playback.state.value.isPlaying
+        })
 
         onMain { playback.detach() }
         session.logout()
