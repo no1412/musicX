@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, FolderOpen, Library as LibraryIcon, ListChecks, Loader2, Pencil, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FolderOpen, Library as LibraryIcon, ListChecks, Loader2, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { del, errorMessage, get, patch, post } from '../../lib/api'
 import { formatDateTime, formatTime, relativeTime } from '../../lib/format'
 import { invalidateLibrary } from '../../lib/invalidate'
@@ -17,8 +17,13 @@ const SCAN_FREQUENCIES: { value: ScanFrequency; label: string }[] = [
   { value: '24h', label: '每 24 小时' },
 ]
 
-function frequencyLabel(value: ScanFrequency | undefined): string {
-  return SCAN_FREQUENCIES.find((f) => f.value === value)?.label.split('（')[0] ?? '不启用'
+const FREQUENCY_SHORT: Record<ScanFrequency, string> = {
+  off: '不启用',
+  realtime: '实时监听',
+  '30m': '每 30 分钟',
+  '6h': '每 6 小时',
+  '12h': '每 12 小时',
+  '24h': '每 24 小时',
 }
 
 function isActive(job: ScanJob): boolean {
@@ -97,6 +102,150 @@ function ProgressCard({ job }: { job: ScanJob }) {
   )
 }
 
+function LibraryRow({
+  lib,
+  scanning,
+  saving,
+  onSaveName,
+  onSaveFrequency,
+  onScan,
+  onDelete,
+}: {
+  lib: Library
+  scanning: boolean
+  saving: boolean
+  onSaveName: (name: string) => Promise<boolean>
+  onSaveFrequency: (frequency: ScanFrequency) => Promise<boolean>
+  onScan: () => void
+  onDelete: () => void
+}) {
+  const [name, setName] = useState(lib.name)
+  const [freq, setFreq] = useState<ScanFrequency>(lib.scan_frequency ?? 'off')
+
+  useEffect(() => {
+    setName(lib.name)
+  }, [lib.name])
+  useEffect(() => {
+    setFreq(lib.scan_frequency ?? 'off')
+  }, [lib.scan_frequency])
+
+  const trimmed = name.trim()
+  const nameDirty = trimmed !== lib.name
+
+  const commitName = async () => {
+    if (!nameDirty || saving) return
+    if (!trimmed) {
+      setName(lib.name)
+      return
+    }
+    const ok = await onSaveName(trimmed)
+    if (!ok) setName(lib.name)
+  }
+
+  return (
+    <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-amber-500/10 text-amber-400">
+          <FolderOpen size={19} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className="input h-9 w-full max-w-[280px] !py-1.5 text-sm font-semibold"
+              value={name}
+              maxLength={80}
+              aria-label={`媒体库名称 ${lib.name}`}
+              title="修改后按回车或点击别处即可保存"
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => void commitName()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  e.currentTarget.blur()
+                } else if (e.key === 'Escape') {
+                  setName(lib.name)
+                  e.currentTarget.blur()
+                }
+              }}
+            />
+            {saving ? (
+              <span className="flex items-center gap-1 text-[11px] text-amber-300">
+                <Loader2 size={12} className="animate-spin" />
+                保存中…
+              </span>
+            ) : nameDirty ? (
+              <span className="text-[11px] text-amber-300">按回车或失焦保存</span>
+            ) : null}
+            {scanning ? (
+              <span className="chip bg-amber-500/15 text-amber-300">
+                <Loader2 size={11} className="animate-spin" />
+                扫描中
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-1.5 break-all font-mono text-[11px] text-mute">{lib.root_path}</div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">
+            <span>
+              <span className="font-semibold text-cream">{lib.track_count}</span> 首歌曲
+            </span>
+            <span>添加于 {formatDateTime(lib.created_at)}</span>
+            <span>
+              {lib.user_ids && lib.user_ids.length > 0
+                ? `已授权 ${lib.user_ids.length} 位普通用户`
+                : '未授权普通用户'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 pl-[52px] lg:flex-none lg:pl-0">
+        <label className="flex items-center gap-2 text-xs text-mute">
+          <span className="whitespace-nowrap">自动扫描</span>
+          <select
+            className="input h-9 w-auto min-w-[128px] !py-1.5 text-xs"
+            value={freq}
+            disabled={saving}
+            aria-label={`「${lib.name}」自动扫描频率`}
+            onChange={(e) => {
+              const next = e.target.value as ScanFrequency
+              setFreq(next)
+              void onSaveFrequency(next).then((ok) => {
+                if (!ok) setFreq(lib.scan_frequency ?? 'off')
+              })
+            }}
+          >
+            {SCAN_FREQUENCIES.map((f) => (
+              <option key={f.value} value={f.value}>
+                {FREQUENCY_SHORT[f.value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn-primary !px-3.5 !py-2 text-xs"
+          disabled={scanning || saving}
+          onClick={onScan}
+        >
+          {scanning ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+          立即扫描
+        </button>
+        <button
+          type="button"
+          className="btn-ghost !px-3 !py-2 text-xs hover:!text-rose-300"
+          disabled={scanning || saving}
+          onClick={onDelete}
+        >
+          <Trash2 size={13} />
+          删除
+        </button>
+      </div>
+    </div>
+  )
+}
+
+type LibraryUpdate = { id: string; name?: string; scan_frequency?: ScanFrequency }
+
 export function AdminLibrariesPage() {
   const qc = useQueryClient()
   const toast = useUI((s) => s.toast)
@@ -107,11 +256,6 @@ export function AdminLibrariesPage() {
   const [grantAll, setGrantAll] = useState(true)
   const [createFreq, setCreateFreq] = useState<ScanFrequency>('off')
   const [formError, setFormError] = useState('')
-
-  const [editTarget, setEditTarget] = useState<Library | null>(null)
-  const [editName, setEditName] = useState('')
-  const [editFreq, setEditFreq] = useState<ScanFrequency>('off')
-  const [editError, setEditError] = useState('')
 
   const [deleteTarget, setDeleteTarget] = useState<Library | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -158,6 +302,7 @@ export function AdminLibrariesPage() {
   const refreshAdmin = () => {
     void qc.invalidateQueries({ queryKey: ['admin', 'libraries'] })
     void qc.invalidateQueries({ queryKey: ['admin', 'scans'] })
+    void qc.invalidateQueries({ queryKey: ['me'] })
   }
 
   const create = useMutation({
@@ -179,18 +324,25 @@ export function AdminLibrariesPage() {
     onError: (err) => setFormError(errorMessage(err)),
   })
 
-  const edit = useMutation({
-    mutationFn: () =>
-      patch<Library>(`/admin/libraries/${encodeURIComponent(editTarget!.id)}`, {
-        name: editName.trim(),
-        scan_frequency: editFreq,
-      }),
-    onSuccess: () => {
-      toast('媒体库设置已更新', 'success')
-      setEditTarget(null)
+  const update = useMutation({
+    mutationFn: (vars: LibraryUpdate) => {
+      const payload: Record<string, unknown> = {}
+      if (vars.name !== undefined) payload.name = vars.name
+      if (vars.scan_frequency !== undefined) payload.scan_frequency = vars.scan_frequency
+      return patch<Library>(`/admin/libraries/${encodeURIComponent(vars.id)}`, payload)
+    },
+    onSuccess: (lib, vars) => {
+      if (vars.scan_frequency !== undefined) {
+        toast(`「${lib.name}」自动扫描已设为「${FREQUENCY_SHORT[lib.scan_frequency] ?? lib.scan_frequency}」`, 'success')
+      } else {
+        toast(`媒体库名称已更新为「${lib.name}」`, 'success')
+      }
       refreshAdmin()
     },
-    onError: (err) => setEditError(errorMessage(err)),
+    onError: (err) => {
+      toast(errorMessage(err), 'error')
+      refreshAdmin()
+    },
   })
 
   const remove = useMutation({
@@ -200,7 +352,6 @@ export function AdminLibrariesPage() {
       setDeleteTarget(null)
       refreshAdmin()
       void invalidateLibrary(qc)
-      void qc.invalidateQueries({ queryKey: ['me'] })
     },
     onError: (err) => {
       toast(errorMessage(err), 'error')
@@ -245,21 +396,42 @@ export function AdminLibrariesPage() {
     setCreateOpen(true)
   }
 
-  const openEdit = (lib: Library) => {
-    setEditTarget(lib)
-    setEditName(lib.name)
-    setEditFreq(lib.scan_frequency ?? 'off')
-    setEditError('')
+  const saveName = async (lib: Library, nextName: string): Promise<boolean> => {
+    if (nextName === lib.name) return true
+    if (!nextName) {
+      toast('媒体库名称不能为空', 'error')
+      return false
+    }
+    if (nextName.length > 80) {
+      toast('媒体库名称不能超过 80 个字符', 'error')
+      return false
+    }
+    try {
+      await update.mutateAsync({ id: lib.id, name: nextName })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const saveFrequency = async (lib: Library, next: ScanFrequency): Promise<boolean> => {
+    if (next === (lib.scan_frequency ?? 'off')) return true
+    try {
+      await update.mutateAsync({ id: lib.id, scan_frequency: next })
+      return true
+    } catch {
+      return false
+    }
   }
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title">媒体库与扫描</h1>
-          <p className="mt-1 text-sm text-mute">媒体库只读挂载到容器内的目录（例如 /media/music），MusicX 不会修改或删除你的音乐文件</p>
+          <h2 className="text-xl font-bold tracking-tight text-cream">媒体库与扫描</h2>
+          <p className="mt-1 text-sm text-mute">媒体库只读挂载到容器内的目录（例如 /media/music），MusicX 不会修改或删除你的音乐文件；名称与自动扫描频率可直接在上方列表中修改</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" onClick={refreshAdmin}>
             <RefreshCw size={15} />
             刷新
@@ -281,96 +453,52 @@ export function AdminLibrariesPage() {
         </div>
       </div>
 
-      <div className="space-y-4">
-        {activeJobs.map((job) => (
-          <ProgressCard key={job.id} job={job} />
-        ))}
-      </div>
+      {activeJobs.length > 0 ? (
+        <div className="mb-4 space-y-3">
+          {activeJobs.map((job) => (
+            <ProgressCard key={job.id} job={job} />
+          ))}
+        </div>
+      ) : null}
 
       {libs.isLoading ? (
         <PageLoader label="正在加载媒体库…" />
       ) : libs.isError ? (
         <ErrorState message={errorMessage(libs.error)} onRetry={() => void libs.refetch()} />
       ) : libraries.length === 0 ? (
-        <div className="mt-4">
-          <EmptyState
-            icon={<LibraryIcon size={32} />}
-            title="还没有媒体库"
-            description="在 docker-compose.yml 中把宿主机的音乐目录只读挂载到容器里（例如 ./music:/media/music:ro，并设置 MUSICX_MEDIA_DIR=/media/music），然后点击「添加媒体库」填写相同路径并启动扫描。"
-            action={
-              <button type="button" className="btn-primary" onClick={openCreate}>
-                <Plus size={16} />
-                添加媒体库
-              </button>
-            }
-          />
-        </div>
+        <EmptyState
+          icon={<LibraryIcon size={32} />}
+          title="还没有媒体库"
+          description="在 docker-compose.yml 中把宿主机的音乐目录只读挂载到容器里（例如 ./music:/media/music:ro，并设置 MUSICX_MEDIA_DIR=/media/music），然后点击「添加媒体库」填写相同路径并启动扫描。"
+          action={
+            <button type="button" className="btn-primary" onClick={openCreate}>
+              <Plus size={16} />
+              添加媒体库
+            </button>
+          }
+        />
       ) : (
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        <div className="card divide-y divide-ink-800/80">
           {libraries.map((lib) => {
             const libScanning = lib.scanning || activeJobs.some((j) => j.library_id === lib.id)
             return (
-              <div key={lib.id} className="card p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-amber-500/10 text-amber-400">
-                      <FolderOpen size={19} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-base font-semibold text-cream">{lib.name}</h3>
-                        {libScanning ? (
-                          <span className="chip bg-amber-500/15 text-amber-300">
-                            <Loader2 size={11} className="animate-spin" />
-                            扫描中
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 break-all font-mono text-xs text-mute">{lib.root_path}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-mute">
-                  <span>
-                    <span className="font-semibold text-cream">{lib.track_count}</span> 首歌曲
-                  </span>
-                  <span>自动扫描：{frequencyLabel(lib.scan_frequency)}</span>
-                  <span>添加于 {formatDateTime(lib.created_at)}</span>
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn-primary !px-3.5 !py-2 text-xs"
-                    disabled={libScanning || startScan.isPending}
-                    onClick={() => startScan.mutate(lib.id)}
-                  >
-                    {startScan.isPending && startScan.variables === lib.id ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={14} />}
-                    立即扫描
-                  </button>
-                  <button type="button" className="btn-secondary !px-3.5 !py-2 text-xs" onClick={() => openEdit(lib)}>
-                    <Pencil size={13} />
-                    编辑
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost !px-3.5 !py-2 text-xs hover:!text-rose-300"
-                    disabled={libScanning}
-                    onClick={() => setDeleteTarget(lib)}
-                  >
-                    <Trash2 size={13} />
-                    删除
-                  </button>
-                </div>
-              </div>
+              <LibraryRow
+                key={lib.id}
+                lib={lib}
+                scanning={libScanning}
+                saving={update.isPending && update.variables?.id === lib.id}
+                onSaveName={(nextName) => saveName(lib, nextName)}
+                onSaveFrequency={(next) => saveFrequency(lib, next)}
+                onScan={() => startScan.mutate(lib.id)}
+                onDelete={() => setDeleteTarget(lib)}
+              />
             )
           })}
         </div>
       )}
 
       <section className="mt-10">
-        <h2 className="mb-3 text-lg font-bold tracking-tight text-cream">扫描记录</h2>
+        <h3 className="mb-3 text-lg font-bold tracking-tight text-cream">扫描记录</h3>
         {recentJobs.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-ink-700/80 px-5 py-8 text-center text-sm text-mute">还没有扫描记录。添加媒体库后点击「立即扫描」。</div>
         ) : (
@@ -473,7 +601,7 @@ export function AdminLibrariesPage() {
             <input type="checkbox" checked={grantAll} onChange={(e) => setGrantAll(e.target.checked)} className="mt-0.5 h-4 w-4 accent-amber-500" />
             <span className="text-sm text-sand">
               <span className="block font-medium text-cream">授权给所有现有普通用户</span>
-              <span className="mt-0.5 block text-xs text-mute">不勾选时，新建的媒体库只有管理员可见，可在「用户管理」中单独授权。</span>
+              <span className="mt-0.5 block text-xs text-mute">不勾选时，新建的媒体库只有管理员可见，可在「设置 → 用户管理」中单独授权。</span>
             </span>
           </label>
           {formError ? (
@@ -482,52 +610,6 @@ export function AdminLibrariesPage() {
               <span>{formError}</span>
             </div>
           ) : null}
-        </div>
-      </Modal>
-
-      {/* Edit library */}
-      <Modal
-        open={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
-        title="编辑媒体库"
-        size="sm"
-        footer={
-          <>
-            <button type="button" className="btn-secondary" onClick={() => setEditTarget(null)} disabled={edit.isPending}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={edit.isPending}
-              onClick={() => {
-                if (!editName.trim()) {
-                  setEditError('名称不能为空')
-                  return
-                }
-                edit.mutate()
-              }}
-            >
-              {edit.isPending ? <Spinner className="h-4 w-4" /> : null}
-              保存
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <Field label="媒体库名称">
-            <input className="input" value={editName} maxLength={80} autoFocus onChange={(e) => setEditName(e.target.value)} />
-          </Field>
-          <Field label="自动扫描频率" hint="实时模式监听目录变化；定时模式按上次扫描时间自动扫描；不启用时仅手动扫描。">
-            <select className="input" value={editFreq} onChange={(e) => setEditFreq(e.target.value as ScanFrequency)}>
-              {SCAN_FREQUENCIES.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {editError ? <div className="text-sm text-rose-300">{editError}</div> : null}
         </div>
       </Modal>
 

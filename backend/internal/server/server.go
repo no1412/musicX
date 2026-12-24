@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 
 			p.Get("/favorites", s.handleFavorites)
 			p.Get("/history", s.handleHistory)
+			p.Get("/history/rankings", s.handleHistoryRankings)
 			p.Delete("/history", s.handleClearHistory)
 
 			p.Get("/albums", s.handleListAlbums)

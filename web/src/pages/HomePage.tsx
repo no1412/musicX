@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Heart, History, Library, ListMusic, Loader2, Mic, Music2, Play, Shuffle } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Disc3, Heart, History, Library, ListMusic, Loader2, Mic, Music2, Play, Shuffle } from 'lucide-react'
 import { errorMessage, get } from '../lib/api'
 import { coverUrl, formatTime, relativeTime } from '../lib/format'
 import type { HomeData, Track } from '../lib/types'
@@ -75,6 +75,80 @@ function ContinueCard({ track }: { track: Track }) {
   )
 }
 
+function ContinueListening({ tracks }: { tracks: Track[] }) {
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
+
+  const updateArrows = useCallback(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }, [])
+
+  useEffect(() => {
+    updateArrows()
+    const el = scrollerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(updateArrows)
+    observer.observe(el)
+    window.addEventListener('resize', updateArrows)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', updateArrows)
+    }
+  }, [updateArrows, tracks.length])
+
+  const scrollByPage = (direction: -1 | 1) => {
+    const el = scrollerRef.current
+    if (!el) return
+    el.scrollBy({ left: direction * Math.max(240, Math.round(el.clientWidth * 0.8)), behavior: 'smooth' })
+  }
+
+  return (
+    <section>
+      <SectionHeader
+        title="继续收听"
+        subtitle="从上一次停下的地方接着播放"
+        actions={
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              className="icon-btn h-8 w-8 border border-ink-700/70 bg-ink-850/70"
+              onClick={() => scrollByPage(-1)}
+              disabled={!canScrollLeft}
+              aria-label="向前查看继续收听"
+              title="向前查看"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn h-8 w-8 border border-ink-700/70 bg-ink-850/70"
+              onClick={() => scrollByPage(1)}
+              disabled={!canScrollRight}
+              aria-label="向后查看继续收听"
+              title="向后查看"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        }
+      />
+      <div
+        ref={scrollerRef}
+        onScroll={updateArrows}
+        className="no-scrollbar -mx-1 flex scroll-smooth gap-3 overflow-x-auto px-1 pb-2"
+      >
+        {tracks.map((t) => (
+          <ContinueCard key={t.id} track={t} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function HomePage() {
   const user = useCurrentUser()
   const toast = useUI((s) => s.toast)
@@ -127,7 +201,7 @@ export function HomePage() {
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-sand/85">
             {empty
-              ? '你的音乐库还是空的。把音乐文件放进媒体目录，然后在管理后台添加媒体库并扫描。'
+              ? '你的音乐库还是空的。把音乐文件放进媒体目录，然后在「设置 → 媒体库与扫描」添加媒体库并扫描。'
               : `共收录 ${data?.stats.tracks ?? 0} 首歌曲、${data?.stats.albums ?? 0} 张专辑与 ${data?.stats.artists ?? 0} 位歌手。继续你的聆听吧。`}
           </p>
           {!empty && data?.recent_tracks.length ? (
@@ -160,12 +234,12 @@ export function HomePage() {
           title="音乐库还是空的"
           description={
             user?.role === 'admin'
-              ? '前往「媒体库与扫描」添加已挂载的音乐目录（如 /media/music），然后启动扫描。也可以先检查当前账号是否被分配了媒体库权限。'
+              ? '前往「设置 → 媒体库与扫描」添加已挂载的音乐目录（如 /media/music），然后启动扫描。也可以先检查当前账号是否被分配了媒体库权限。'
               : '请联系管理员为你的账号分配媒体库权限，或等待管理员添加并扫描音乐目录。'
           }
           action={
             user?.role === 'admin' ? (
-              <Link to="/admin/libraries" className="btn-primary">
+              <Link to="/settings/libraries" className="btn-primary">
                 <Library size={16} />
                 管理媒体库
                 <ArrowRight size={15} />
@@ -176,14 +250,7 @@ export function HomePage() {
       ) : (
         <>
           {data && data.continue_listening.length > 0 ? (
-            <section>
-              <SectionHeader title="继续收听" subtitle="从上一次停下的地方接着播放" />
-              <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
-                {data.continue_listening.map((t) => (
-                  <ContinueCard key={t.id} track={t} />
-                ))}
-              </div>
-            </section>
+            <ContinueListening tracks={data.continue_listening} />
           ) : null}
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

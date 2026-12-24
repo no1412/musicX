@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"regexp"
 	"strings"
@@ -14,6 +15,26 @@ import (
 )
 
 var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,31}$`)
+
+// Avatar images are client-resized data URLs; keep the accepted payload small and raster-only.
+const maxAvatarBytes = 512 * 1024
+
+var avatarDataURLRe = regexp.MustCompile(`^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+={0,2}$`)
+
+// validateAvatar accepts an empty string (reset to default avatar) or a bounded base64 image data URL.
+func validateAvatar(avatar string) string {
+	if avatar == "" {
+		return ""
+	}
+	if len(avatar) > 720_000 || !avatarDataURLRe.MatchString(avatar) {
+		return "头像格式无效，请上传 PNG、JPG 或 WebP 图片（不超过 512 KB）"
+	}
+	raw, err := base64.StdEncoding.DecodeString(avatar[strings.Index(avatar, ",")+1:])
+	if err != nil || len(raw) == 0 || len(raw) > maxAvatarBytes {
+		return "头像图片大小需在 512 KB 以内"
+	}
+	return ""
+}
 
 func validateUsername(name string) string {
 	if !usernameRe.MatchString(name) {
@@ -335,7 +356,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateMeRequest struct {
-	DisplayName string `json:"display_name"`
+	DisplayName *string `json:"display_name"`
+	Avatar      *string `json:"avatar"`
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
@@ -345,15 +367,35 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	req.DisplayName = strings.TrimSpace(req.DisplayName)
-	if req.DisplayName == "" || utf8.RuneCountInString(req.DisplayName) > 40 {
-		writeError(w, http.StatusBadRequest, "bad_request", "昵称长度需为 1-40 个字符")
+	if req.DisplayName == nil && req.Avatar == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "没有可更新的资料")
 		return
 	}
-	updated, err := s.store.UpdateUser(r.Context(), u.ID, req.DisplayName, u.Role, u.Disabled)
+	displayName := u.DisplayName
+	if req.DisplayName != nil {
+		displayName = strings.TrimSpace(*req.DisplayName)
+		if displayName == "" || utf8.RuneCountInString(displayName) > 40 {
+			writeError(w, http.StatusBadRequest, "bad_request", "昵称长度需为 1-40 个字符")
+			return
+		}
+	}
+	if req.Avatar != nil {
+		if msg := validateAvatar(*req.Avatar); msg != "" {
+			writeError(w, http.StatusBadRequest, "bad_request", msg)
+			return
+		}
+	}
+	updated, err := s.store.UpdateUser(r.Context(), u.ID, displayName, u.Role, u.Disabled)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "更新资料失败")
 		return
+	}
+	if req.Avatar != nil {
+		updated, err = s.store.SetUserAvatar(r.Context(), u.ID, *req.Avatar)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "更新头像失败")
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
 }

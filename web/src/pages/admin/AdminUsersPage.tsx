@@ -6,6 +6,7 @@ import type { Library, User } from '../../lib/types'
 import { useMe } from '../../hooks/useAuth'
 import { useUI } from '../../stores/ui'
 import { EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../../components/ui'
+import { UserAvatar } from '../../components/UserAvatar'
 
 type ModalState = { mode: 'create' } | { mode: 'edit'; user: User } | null
 
@@ -151,7 +152,7 @@ export function AdminUsersPage() {
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title">用户管理</h1>
+          <h2 className="text-xl font-bold tracking-tight text-cream">用户管理</h2>
           <p className="mt-1 text-sm text-mute">为每位成员创建独立账号，并按媒体库分配访问权限。歌单、收藏、播放记录与播放进度按账号完全隔离</p>
         </div>
         <button type="button" className="btn-primary" onClick={openCreate}>
@@ -173,9 +174,7 @@ export function AdminUsersPage() {
             const grants = u.library_ids ?? []
             return (
               <div key={u.id} className={`card flex items-start gap-3.5 p-4 ${u.disabled ? 'opacity-70' : ''}`}>
-                <div className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-gradient-to-br from-amber-500/30 to-rose-500/20 text-base font-bold text-amber-200">
-                  {(u.display_name || u.username).trim().slice(0, 1).toUpperCase()}
-                </div>
+                <UserAvatar user={u} className="h-11 w-11" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-semibold text-cream">{u.display_name || u.username}</span>
@@ -302,7 +301,7 @@ export function AdminUsersPage() {
                 </div>
               ) : libs.length === 0 ? (
                 <div className="rounded-xl border border-ink-700/70 bg-ink-900/50 px-3.5 py-3 text-xs text-mute">
-                  还没有媒体库。先在「媒体库与扫描」中添加，再回来为用户分配权限。
+                  还没有媒体库。先在「设置 → 媒体库与扫描」中添加，再回来为用户分配权限。
                 </div>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">

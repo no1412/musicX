@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"io"
 	"net/http"
 	"strings"
@@ -101,6 +102,32 @@ func TestSetupLoginSessionLifecycle(t *testing.T) {
 		t.Fatalf("display name after PATCH = %q", updated.DisplayName)
 	}
 	c.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/me", map[string]string{"display_name": "  "})
+	c.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/me", map[string]string{})
+
+	// Avatar accepts a bounded raster data URL, survives display-name updates, and can be reset.
+	tinyAvatar := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte{137, 80, 78, 71, 13, 10, 26, 10})
+	data = c.mustStatus(http.StatusOK, "PATCH", "/me", map[string]any{"avatar": tinyAvatar})
+	if updated := decodeBody[userEnvelope](t, data).User; updated.Avatar != tinyAvatar || updated.DisplayName != "站长" {
+		t.Fatalf("avatar after PATCH = %q, display_name = %q", updated.Avatar, updated.DisplayName)
+	}
+	data = c.mustStatus(http.StatusOK, "PATCH", "/me", map[string]string{"display_name": "站长"})
+	if updated := decodeBody[userEnvelope](t, data).User; updated.Avatar != tinyAvatar {
+		t.Fatalf("display-name PATCH should preserve avatar, got %q", updated.Avatar)
+	}
+	if me := c.me(); me.User.Avatar != tinyAvatar {
+		t.Fatalf("/me avatar = %q, want stored avatar", me.User.Avatar)
+	}
+	c.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/me", map[string]string{"avatar": "not-a-data-url"})
+	c.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/me", map[string]string{
+		"avatar": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+	})
+	c.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/me", map[string]string{
+		"avatar": "data:image/png;base64," + base64.StdEncoding.EncodeToString(make([]byte, maxAvatarBytes+1)),
+	})
+	data = c.mustStatus(http.StatusOK, "PATCH", "/me", map[string]string{"avatar": ""})
+	if updated := decodeBody[userEnvelope](t, data).User; updated.Avatar != "" {
+		t.Fatalf("avatar reset failed: %q", updated.Avatar)
+	}
 
 	// Password change keeps the current session, invalidates other sessions.
 	second := newClient(t, env)

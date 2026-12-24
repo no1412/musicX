@@ -17,11 +17,9 @@ import { PlaylistsPage } from './pages/PlaylistsPage'
 import { PlaylistDetailPage } from './pages/PlaylistDetailPage'
 import { FavoritesPage } from './pages/FavoritesPage'
 import { HistoryPage } from './pages/HistoryPage'
+import { RankingsPage } from './pages/RankingsPage'
 import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { AdminLibrariesPage } from './pages/admin/AdminLibrariesPage'
-import { AdminUsersPage } from './pages/admin/AdminUsersPage'
-import { AdminBackupsPage } from './pages/admin/AdminBackupsPage'
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const me = useMe()
@@ -31,12 +29,6 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (me.isLoading || status.isLoading) return <FullScreenLoader />
   if (status.data?.setup_required) return <Navigate to="/setup" replace />
   if (!me.data) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
-  return <>{children}</>
-}
-
-function RequireAdmin({ children }: { children: ReactNode }) {
-  const me = useMe()
-  if (me.data?.user.role !== 'admin') return <Navigate to="/" replace />
   return <>{children}</>
 }
 
@@ -90,32 +82,15 @@ export default function App() {
         <Route path="playlists/:id" element={<PlaylistDetailPage />} />
         <Route path="favorites" element={<FavoritesPage />} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="rankings" element={<RankingsPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route
-          path="admin/libraries"
-          element={
-            <RequireAdmin>
-              <AdminLibrariesPage />
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="admin/users"
-          element={
-            <RequireAdmin>
-              <AdminUsersPage />
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="admin/backups"
-          element={
-            <RequireAdmin>
-              <AdminBackupsPage />
-            </RequireAdmin>
-          }
-        />
+        <Route path="settings/libraries" element={<SettingsPage />} />
+        <Route path="settings/users" element={<SettingsPage />} />
+        <Route path="settings/backups" element={<SettingsPage />} />
+        <Route path="admin/libraries" element={<Navigate to="/settings/libraries" replace />} />
+        <Route path="admin/users" element={<Navigate to="/settings/users" replace />} />
+        <Route path="admin/backups" element={<Navigate to="/settings/backups" replace />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

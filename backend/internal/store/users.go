@@ -42,12 +42,12 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordH
 	return u, nil
 }
 
-const userColumns = `id, username, display_name, password_hash, role, disabled, created_at, updated_at`
+const userColumns = `id, username, display_name, avatar, password_hash, role, disabled, created_at, updated_at`
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var disabled int
-	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt)
+	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Avatar, &u.PasswordHash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +159,18 @@ func (s *Store) UpdateUser(ctx context.Context, id, displayName, role string, di
 	return s.GetUserByID(ctx, id)
 }
 
+// SetUserAvatar updates the stored avatar data URL (empty resets to the default avatar).
+func (s *Store) SetUserAvatar(ctx context.Context, id, avatar string) (*User, error) {
+	res, err := s.write.ExecContext(ctx, `UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`, avatar, NowMS(), id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetUserByID(ctx, id)
+}
+
 func (s *Store) UpdateUserPassword(ctx context.Context, id, passwordHash string, keepSessionHash string) error {
 	tx, err := s.write.BeginTx(ctx, nil)
 	if err != nil {
@@ -230,7 +242,7 @@ func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, userAgent 
 }
 
 func (s *Store) GetUserBySessionToken(ctx context.Context, tokenHash string) (*User, error) {
-	row := s.read.QueryRowContext(ctx, `SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.disabled, u.created_at, u.updated_at
+	row := s.read.QueryRowContext(ctx, `SELECT u.id, u.username, u.display_name, u.avatar, u.password_hash, u.role, u.disabled, u.created_at, u.updated_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`, tokenHash, NowMS())
 	u, err := scanUser(row)

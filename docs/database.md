@@ -2,7 +2,7 @@
 
 数据库使用 SQLite（`STRICT` 表、WAL 模式），时间戳统一为 UTC Unix 毫秒（`INTEGER`）。SQLite 不支持 MySQL 风格的列级 `COMMENT` 语法，因此表与字段备注保存在：
 
-- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`）；
+- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`、`004_user_avatar.sql`）；
 - 本文档维护的完整数据字典。
 
 > 说明：已上线的数据库不会重新执行旧迁移；字段备注属于文档与 Schema 源码层面的说明，不影响已有数据。
@@ -39,6 +39,7 @@
 | `id` | TEXT | PRIMARY KEY | 用户 ID（UUID 字符串） |
 | `username` | TEXT | NOT NULL, UNIQUE, NOCASE | 登录用户名（忽略大小写唯一） |
 | `display_name` | TEXT | NOT NULL | 显示昵称 |
+| `avatar` | TEXT | NOT NULL, DEFAULT `''` | 用户头像（迁移 004 新增）：图片 data URL，空字符串表示使用系统默认头像 |
 | `password_hash` | TEXT | NOT NULL | Argon2id 密码哈希 |
 | `role` | TEXT | NOT NULL, DEFAULT `'user'` | 角色：`admin` 管理员 / `user` 普通用户 |
 | `disabled` | INTEGER | NOT NULL, DEFAULT 0 | 是否禁用：0 正常 / 1 已禁用 |

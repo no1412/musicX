@@ -250,6 +250,17 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pageResponse(items, total, page, size))
 }
 
+func (s *Server) handleHistoryRankings(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	page, size := normalizePaging(r)
+	items, total, err := s.store.ListHistoryRanking(r.Context(), accessFromUser(u), page, size)
+	if err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pageResponse(items, total, page, size))
+}
+
 func (s *Server) handleClearHistory(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	if err := s.store.ClearHistory(r.Context(), u.ID); err != nil {

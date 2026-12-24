@@ -37,7 +37,7 @@ export function AdminBackupsPage() {
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title">数据备份</h1>
+          <h2 className="text-xl font-bold tracking-tight text-cream">数据备份</h2>
           <p className="mt-1 text-sm text-mute">备份包含用户、媒体库索引、歌单、收藏、播放记录与进度，不包含音乐文件本身（音乐文件保留在只读媒体目录中）</p>
         </div>
         <div className="flex gap-2">

@@ -3,12 +3,10 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Check,
-  DatabaseBackup,
   Disc3,
   Heart,
   History,
   Home,
-  Library,
   ListMusic,
   LogOut,
   Menu,
@@ -17,7 +15,7 @@ import {
   Palette,
   Search,
   Settings,
-  UserCog,
+  Trophy,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -32,6 +30,7 @@ import { LyricsPanel } from './LyricsPanel'
 import { QueuePanel } from './QueuePanel'
 import { PlaylistPicker } from './PlaylistPicker'
 import { ImmersivePlayer } from './ImmersivePlayer'
+import { UserAvatar } from './UserAvatar'
 import { Toasts } from './ui'
 
 interface NavItemDef {
@@ -49,12 +48,7 @@ const BROWSE_NAV: NavItemDef[] = [
   { to: '/playlists', label: '歌单', icon: ListMusic },
   { to: '/favorites', label: '我的收藏', icon: Heart },
   { to: '/history', label: '最近播放', icon: History },
-]
-
-const ADMIN_NAV: NavItemDef[] = [
-  { to: '/admin/libraries', label: '媒体库与扫描', icon: Library },
-  { to: '/admin/users', label: '用户管理', icon: UserCog },
-  { to: '/admin/backups', label: '数据备份', icon: DatabaseBackup },
+  { to: '/rankings', label: '听歌排行', icon: Trophy },
 ]
 
 function NavItem({ item }: { item: NavItemDef }) {
@@ -83,7 +77,6 @@ function NavItem({ item }: { item: NavItemDef }) {
 
 function SidebarContent({ user, onLogout, loggingOut }: { user: User; onLogout: () => void; loggingOut: boolean }) {
   const setSidebarOpen = useUI((s) => s.setSidebarOpen)
-  const initial = (user.display_name || user.username).trim().slice(0, 1).toUpperCase()
   return (
     <div className="flex h-full flex-col">
       <Link to="/" className="flex items-center gap-3 px-5 pb-5 pt-6" onClick={() => setSidebarOpen(false)}>
@@ -105,31 +98,11 @@ function SidebarContent({ user, onLogout, loggingOut }: { user: User; onLogout: 
             </div>
           ))}
         </div>
-        {user.role === 'admin' ? (
-          <>
-            <div className="px-3 pb-2 pt-5 text-[11px] font-semibold uppercase tracking-wider text-mute/70">管理</div>
-            <div className="space-y-1">
-              {ADMIN_NAV.map((item) => (
-                <div key={item.to} onClick={() => setSidebarOpen(false)}>
-                  <NavItem item={item} />
-                </div>
-              ))}
-            </div>
-            <div className="px-3 pb-2 pt-5 text-[11px] font-semibold uppercase tracking-wider text-mute/70">系统</div>
-            <div className="space-y-1">
-              <div onClick={() => setSidebarOpen(false)}>
-                <NavItem item={{ to: '/settings', label: '账户与播放设置', icon: Settings }} />
-              </div>
-            </div>
-          </>
-        ) : null}
       </nav>
 
       <div className="border-t border-ink-800 p-3">
         <div className="flex items-center gap-2.5 rounded-xl px-2 py-2">
-          <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-gradient-to-br from-ink-600 to-ink-700 text-sm font-bold text-amber-200">
-            {initial}
-          </div>
+          <UserAvatar user={user} className="h-9 w-9" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium text-cream">{user.display_name}</div>
             <div className="truncate text-[11px] text-mute">
@@ -161,7 +134,6 @@ function Topbar({ user }: { user: User }) {
   const setTheme = useUI((s) => s.setTheme)
   const themeMenuRef = useRef<HTMLDetailsElement>(null)
   const [q, setQ] = useState('')
-  const initial = (user.display_name || user.username).trim().slice(0, 1).toUpperCase()
 
   useEffect(() => {
     setQ(location.pathname === '/search' ? (params.get('q') ?? '') : '')
@@ -234,7 +206,7 @@ function Topbar({ user }: { user: User }) {
                 }}
                 className="mt-1 block rounded-xl border-t border-ink-700/60 px-2.5 pb-1.5 pt-2.5 text-xs text-mute transition hover:text-cream"
               >
-                前往账户与播放设置
+                前往设置
               </Link>
             ) : null}
           </div>
@@ -242,9 +214,7 @@ function Topbar({ user }: { user: User }) {
 
         {location.pathname !== '/settings' ? (
           <Link to="/settings" className="hidden items-center gap-2 rounded-full border border-ink-700/70 bg-ink-850/70 py-1 pl-1 pr-3.5 text-sm text-sand transition hover:border-ink-500 hover:text-cream sm:flex">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-500/30 to-rose-500/20 text-xs font-bold text-amber-200">
-              {initial}
-            </span>
+            <UserAvatar user={user} className="h-8 w-8" />
             <span className="max-w-[8rem] truncate">{user.display_name}</span>
           </Link>
         ) : null}

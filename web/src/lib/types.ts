@@ -4,6 +4,8 @@ export interface User {
   id: string
   username: string
   display_name: string
+  /** Uploaded avatar data URL; empty string means the default system avatar is shown. */
+  avatar: string
   role: Role
   disabled: boolean
   created_at: number
@@ -90,6 +92,14 @@ export interface HistoryEntry {
   track: Track
   played_at: number
   ms_played: number
+}
+
+/** All-time play count for one track, sorted by play_count descending. */
+export interface HistoryRanking {
+  track: Track
+  play_count: number
+  total_ms_played: number
+  last_played_at: number
 }
 
 export interface Paged<T> {

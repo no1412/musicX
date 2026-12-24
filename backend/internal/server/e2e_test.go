@@ -1197,6 +1197,7 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 	alice := e.alice
 	admin := e.admin
 	dawn := e.all["晨光"]
+	sunrise := e.all["Sunrise"]
 	secret := e.secret
 
 	// Favorites are per user.
@@ -1316,10 +1317,38 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 		t.Fatalf("alice home history len = %d, want 2", len(aliceHome.History))
 	}
 
+	// Rankings aggregate all-time plays per track (highest count first) and stay per user.
+	ranking := getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
+	if ranking.Total != 1 || len(ranking.Items) != 1 {
+		t.Fatalf("alice ranking after two plays = %+v", ranking)
+	}
+	if top := ranking.Items[0]; top.Track.ID != dawn.ID || top.Track.Title != "晨光" || top.PlayCount != 2 ||
+		top.TotalMSPlayed != 11000 || top.LastPlayedAt <= 0 || top.Track.ProgressMS != 0 {
+		t.Fatalf("alice ranking top = %+v", top)
+	}
+	alice.mustStatus(http.StatusNoContent, "POST", "/tracks/"+sunrise.ID+"/played", map[string]any{"ms_played": 1500})
+	ranking = getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
+	if ranking.Total != 2 || len(ranking.Items) != 2 {
+		t.Fatalf("alice ranking after second track = %+v", ranking)
+	}
+	if ranking.Items[0].Track.ID != dawn.ID || ranking.Items[0].PlayCount != 2 ||
+		ranking.Items[1].Track.ID != sunrise.ID || ranking.Items[1].PlayCount != 1 || ranking.Items[1].TotalMSPlayed != 1500 {
+		t.Fatalf("alice ranking order = %+v", ranking.Items)
+	}
+	if adminRank := getJSON[apiPage[store.HistoryRanking]](t, admin, "/history/rankings"); adminRank.Total != 0 {
+		t.Fatalf("admin ranking should be empty, got %+v", adminRank)
+	}
+	if bobRank := getJSON[apiPage[store.HistoryRanking]](t, e.bob, "/history/rankings"); bobRank.Total != 0 {
+		t.Fatalf("bob ranking should be empty, got %+v", bobRank)
+	}
+
 	// Clearing history is per user.
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
 	if hist := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history"); hist.Total != 0 {
 		t.Fatalf("alice history after clear = %d, want 0", hist.Total)
+	}
+	if ranking := getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings"); ranking.Total != 0 {
+		t.Fatalf("alice ranking after clear = %d, want 0", ranking.Total)
 	}
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
 

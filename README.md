@@ -4,13 +4,14 @@
 
 ## 功能特性
 
-- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在管理后台查看。每个媒体库可设置自动扫描频率（不启用 / 实时 / 30 分钟 / 6 小时 / 12 小时 / 24 小时），支持一键「扫描全部」按队列依次扫描所有媒体库。
+- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在「设置 → 媒体库与扫描」查看。每个媒体库可设置自动扫描频率（不启用 / 实时 / 30 分钟 / 6 小时 / 12 小时 / 24 小时），支持一键「扫描全部」按队列依次扫描所有媒体库。
 - **在线播放**：
   - 浏览器原生支持的格式（MP3 / FLAC / AAC(M4A) / OGG / WAV）直接以 HTTP Range（206）流式播放，支持拖动进度条。
   - 浏览器不支持的格式（WMA / APE / DSD / DTS 等）通过 FFmpeg 实时转码为 MP3 或 AAC（ADTS）流式输出，支持 `start` 秒偏移实现转码流定位。
   - 前端在原生播放失败时自动降级为转码播放一次。
-- **浏览与检索**：首页统计、最近添加、继续收听、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
-- **个人空间**：歌单（增删改、排序、封面取首曲封面或占位图）、收藏、播放历史、断点续播进度（内存缓冲 + 定时落盘）。
+- **浏览与检索**：首页统计、最近添加、继续收听（支持左右滑动按钮查看）、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
+- **个人空间**：歌单（增删改、排序、封面取首曲封面或占位图）、收藏、播放历史、听歌排行（按当前账号全部时间内的播放次数从高到低排序）、断点续播进度（内存缓冲 + 定时落盘）。
+- **用户头像与统一设置**：侧边栏左下角进入统一的「设置」页面，集中管理个人资料（可上传 PNG/JPG/WebP 头像并自动裁剪压缩为正方形，未设置时显示系统默认头像）、外观与播放偏好，以及管理员的媒体库扫描、用户管理和数据备份。
 - **多用户与权限隔离**：
   - 角色：`admin` / `user`；管理员可管理音乐库、触发扫描、管理用户与授权、创建备份。
   - 每个音乐库可按用户授权；所有列表、搜索、专辑/歌手、封面、歌词、播放、转码、进度、收藏、历史接口都按调用者可见范围过滤，越权访问统一返回 `404 not_found`。
@@ -18,7 +19,18 @@
   - 转码并发限制：全局限流 + 每用户限流，排队超过 5 秒返回 `429 transcode_busy`。
 - **安全**：Argon2id 密码哈希；会话使用 HttpOnly / SameSite=Lax Cookie，数据库仅保存令牌 SHA-256；所有非 GET API 必须携带 `X-Requested-With: MusicX`（CSRF 防护）；登录失败限流（同一 IP + 用户名 10 分钟内 8 次失败后限制 5 分钟）；禁用用户或降级管理员立即清除其全部会话；禁止移除最后一个管理员。
 - **默认注册策略**：关闭开放注册，由管理员创建用户；首次启动可通过 Web 引导页创建管理员，或设置 `MUSICX_ADMIN_PASSWORD` 自动创建。
-- **备份**：管理后台一键 `VACUUM INTO` 生成一致性 SQLite 备份到 `<DataDir>/backups/`。
+- **备份**：在「设置 → 数据备份」一键 `VACUUM INTO` 生成一致性 SQLite 备份到 `<DataDir>/backups/`。
+
+## 界面截图
+
+| | |
+| --- | --- |
+| **首页**：继续收听支持左右滑动按钮查看 | **听歌排行**：按全部时间内播放次数从高到低排序 |
+| ![首页](docs/screenshots/home.png) | ![听歌排行](docs/screenshots/rankings.png) |
+| **歌手**：悬浮时完整显示播放按钮 | **设置**：统一入口，含个人资料、头像与播放偏好 |
+| ![歌手](docs/screenshots/artists.png) | ![设置](docs/screenshots/settings.png) |
+| **媒体库与扫描**：列表行内直接修改名称与自动扫描频率 | **用户管理**：成员授权与默认/自定义头像 |
+| ![媒体库与扫描](docs/screenshots/libraries.png) | ![用户管理](docs/screenshots/users.png) |
 
 ## 技术栈
 
@@ -45,6 +57,7 @@
 ├── web/                     # React 前端（Vite）
 │   └── src/{components,hooks,lib,pages,stores}
 ├── docs/database.md         # 数据库表与字段说明（数据字典）
+├── docs/screenshots/        # README 界面截图
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -70,7 +83,7 @@
    - 如果设置了 `MUSICX_ADMIN_PASSWORD`（至少 8 位），首次启动会自动创建管理员 `MUSICX_ADMIN_USER`（默认 `admin`），直接登录即可。
    - 未设置时，页面会进入首次初始化引导页，填写管理员用户名和密码完成创建。
 
-4. 默认会将 `/media` 注册为「默认音乐库」，`MUSICX_AUTO_SCAN=true` 时启动后自动扫描一次。也可以在「管理后台 → 音乐库」中新建多个音乐库、单独触发扫描、查看扫描错误。
+4. 默认会将 `/media` 注册为「默认音乐库」，`MUSICX_AUTO_SCAN=true` 时启动后自动扫描一次。也可以在「设置 → 媒体库与扫描」中新建多个音乐库、单独触发扫描、查看扫描错误。
 
 > 容器默认以镜像内的非 root 用户 `musicx`（UID/GID `100:101`）运行。若宿主机音乐目录仅对某个用户可读（例如 NAS 上的 `admin`，UID/GID `1000:1001`），可在 `.env` 中设置 `MUSICX_UID=1000` 与 `MUSICX_GID=1001`，并创建属于该用户的 `data` 目录（`mkdir -p data`）。媒体目录以只读方式挂载（`:ro`），MusicX 不会修改你的音乐文件。
 
@@ -145,7 +158,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 - **增量扫描**：文件大小和修改时间都未变化则跳过；变化则重新探测并保留原曲目 ID（歌单、收藏、历史不丢失）；文件消失记为缺失并立即从所有列表/搜索/播放接口隐藏；文件恢复后（大小与修改时间变化）会重新出现并沿用原 ID。损坏文件计入 `errors`，不影响其他文件。
 - 扫描进度通过轮询 `GET /api/v1/admin/scans/{id}` 获取。
 - **自动扫描频率**：每个媒体库可设置 `off`（不启用）、`realtime`（实时监听目录变化，防抖后自动扫描）、`30m` / `6h` / `12h` / `24h`（按上次扫描时间定时补扫）。后台调度器每 15 秒检查一次到期任务；修改频率后立即生效。
-- **扫描全部**：在管理后台点击「扫描全部」或调用 `POST /api/v1/admin/libraries/scan-all`，会为所有未在扫描/排队中的媒体库创建任务并依次执行；正在扫描的任务不会被重复创建。
+- **扫描全部**：在「设置 → 媒体库与扫描」点击「扫描全部」或调用 `POST /api/v1/admin/libraries/scan-all`，会为所有未在扫描/排队中的媒体库创建任务并依次执行；正在扫描的任务不会被重复创建。
 - 数据库表与字段备注见迁移文件 `backend/internal/store/migrations/*.sql` 中的行内注释以及 [`docs/database.md`](docs/database.md)。
 
 ## 播放与转码
@@ -171,7 +184,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 ## 备份与恢复
 
-- 在「管理后台 → 备份」点击创建，或调用 `POST /api/v1/admin/backups`。服务执行 `VACUUM INTO` 在 `<DataDir>/backups/` 下生成 `musicx-YYYYMMDD-HHMMSS.db`（同一秒内重复创建会自动追加 `-2`、`-3` 后缀），返回名称、大小与创建时间。
+- 在「设置 → 数据备份」点击创建，或调用 `POST /api/v1/admin/backups`。服务执行 `VACUUM INTO` 在 `<DataDir>/backups/` 下生成 `musicx-YYYYMMDD-HHMMSS.db`（同一秒内重复创建会自动追加 `-2`、`-3` 后缀），返回名称、大小与创建时间。
 - 恢复步骤：
 
   ```bash
@@ -210,7 +223,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | POST | `/auth/setup` | 首次初始化管理员（仅无用户时） |
 | POST | `/auth/login` / `/auth/logout` | 登录 / 登出 |
 | POST | `/auth/register` | 自助注册（仅开放注册时） |
-| GET/PATCH | `/me` | 当前用户信息与可见音乐库 / 修改昵称 |
+| GET/PATCH | `/me` | 当前用户信息与可见音乐库 / 修改昵称、头像（`avatar` 传空字符串恢复系统默认头像） |
 | POST | `/me/password` | 修改密码 |
 | GET | `/home` | 首页聚合数据 |
 | GET | `/libraries` | 当前用户可见的音乐库 |
@@ -218,7 +231,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | GET | `/tracks/{id}/stream` \| `/transcode` \| `/cover` \| `/lyrics` | 原生流 / 实时转码 / 封面 / 歌词 |
 | PUT/DELETE | `/tracks/{id}/favorite` | 收藏 / 取消收藏 |
 | POST | `/tracks/{id}/progress` \| `/played` | 保存播放进度 / 记录一次播放 |
-| GET | `/favorites`、`/history`；DELETE `/history` | 收藏列表、播放历史、清空历史 |
+| GET | `/favorites`、`/history`、`/history/rankings`；DELETE `/history` | 收藏列表、播放历史、听歌排行（按全部时间播放次数倒序，支持分页）、清空历史 |
 | GET | `/albums`、`/albums/{id}`、`/albums/{id}/cover` | 专辑列表 / 详情 / 封面 |
 | GET | `/artists`、`/artists/{id}`、`/artists/{id}/cover` | 歌手列表 / 详情 / 封面 |
 | GET | `/search?q=` | 搜索歌曲、专辑、歌手 |

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ListMusic, Play } from 'lucide-react'
 import type { AlbumSummary, ArtistSummary, PlaylistSummary } from '../lib/types'
@@ -10,11 +11,13 @@ export function SectionHeader({
   subtitle,
   to,
   linkLabel = '查看全部',
+  actions,
 }: {
   title: string
   subtitle?: string
   to?: string
   linkLabel?: string
+  actions?: ReactNode
 }) {
   return (
     <div className="mb-4 flex items-end justify-between gap-4">
@@ -22,10 +25,15 @@ export function SectionHeader({
         <h2 className="truncate text-lg font-bold tracking-tight text-cream md:text-xl">{title}</h2>
         {subtitle ? <p className="mt-0.5 truncate text-sm text-mute">{subtitle}</p> : null}
       </div>
-      {to ? (
-        <Link to={to} className="flex-none text-sm font-medium text-amber-300 transition hover:text-amber-200">
-          {linkLabel} →
-        </Link>
+      {actions || to ? (
+        <div className="flex flex-none items-center gap-2">
+          {actions}
+          {to ? (
+            <Link to={to} className="text-sm font-medium text-amber-300 transition hover:text-amber-200">
+              {linkLabel} →
+            </Link>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
@@ -66,8 +74,10 @@ export function ArtistCard({ artist }: { artist: ArtistSummary }) {
   const playArtist = usePlayArtist()
   return (
     <div className="group min-w-0 text-center">
-      <div className="relative mx-auto w-full max-w-[150px] overflow-hidden rounded-full">
-        <Cover kind="artist" id={artist.id} label={artist.name} size={400} className="aspect-square w-full transition duration-500 group-hover:scale-[1.04]" rounded="rounded-full" />
+      <div className="relative mx-auto w-full max-w-[150px]">
+        <div className="overflow-hidden rounded-full">
+          <Cover kind="artist" id={artist.id} label={artist.name} size={400} className="aspect-square w-full transition duration-500 group-hover:scale-[1.04]" rounded="rounded-full" />
+        </div>
         <Link to={`/artists/${artist.id}`} className="absolute inset-0 rounded-full" aria-label={artist.name} />
         <button
           type="button"

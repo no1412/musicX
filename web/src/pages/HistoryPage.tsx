@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { History, Play, Trash2 } from 'lucide-react'
+import { History, Play, Trash2, Trophy } from 'lucide-react'
 import { del, errorMessage, get, qs } from '../lib/api'
 import { formatTime, relativeTime } from '../lib/format'
 import { invalidateLibrary } from '../lib/invalidate'
@@ -64,7 +64,11 @@ export function HistoryPage() {
           </h1>
           <p className="mt-1 text-sm text-mute">共 {total} 条播放记录 · 仅当前账号可见</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link to="/rankings" className="btn-secondary">
+            <Trophy size={15} />
+            听歌排行
+          </Link>
           <button type="button" className="btn-primary" disabled={!entries.length} onClick={playAll}>
             <Play size={16} fill="currentColor" />
             播放本页

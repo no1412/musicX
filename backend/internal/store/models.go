@@ -11,6 +11,7 @@ type User struct {
 	ID           string   `json:"id"`
 	Username     string   `json:"username"`
 	DisplayName  string   `json:"display_name"`
+	Avatar       string   `json:"avatar"`
 	PasswordHash string   `json:"-"`
 	Role         string   `json:"role"`
 	Disabled     bool     `json:"disabled"`
@@ -108,6 +109,14 @@ type HistoryEntry struct {
 	Track    Track  `json:"track"`
 	PlayedAt int64  `json:"played_at"`
 	MSPlayed int64  `json:"ms_played"`
+}
+
+// HistoryRanking aggregates all-time plays of one track for the current user.
+type HistoryRanking struct {
+	Track         Track `json:"track"`
+	PlayCount     int   `json:"play_count"`
+	TotalMSPlayed int64 `json:"total_ms_played"`
+	LastPlayedAt  int64 `json:"last_played_at"`
 }
 
 type TrackFilter struct {

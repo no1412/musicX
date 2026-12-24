@@ -312,6 +312,70 @@ func (s *Store) ListHistory(ctx context.Context, a Access, page, pageSize int) (
 	return out, total, rows.Err()
 }
 
+// ListHistoryRanking aggregates the caller's complete play history by track and orders
+// tracks by total play count (highest first). Tracks the caller can no longer access
+// or that are missing are excluded, matching ListHistory.
+func (s *Store) ListHistoryRanking(ctx context.Context, a Access, page, pageSize int) ([]HistoryRanking, int, error) {
+	page, size := normalizePage(page, pageSize)
+	if size > 200 {
+		size = 200
+	}
+	scope, scopeArgs := accessibleSQL(a, "t")
+	whereSQL := `h.user_id = ? AND t.missing = 0 AND ` + scope
+	countArgs := append([]any{a.UserID}, scopeArgs...)
+	var total int
+	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(DISTINCT h.track_id) FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE `+whereSQL, countArgs...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `SELECT h.track_id, COUNT(1) AS play_count, COALESCE(SUM(h.ms_played), 0) AS total_ms, MAX(h.played_at) AS last_played_at, ` + trackSelectCols + `
+		FROM play_history h JOIN tracks t ON t.id = h.track_id
+		JOIN albums al ON al.id = t.album_id
+		LEFT JOIN playback_positions pp ON pp.user_id = ? AND pp.track_id = t.id
+		WHERE ` + whereSQL + `
+		GROUP BY h.track_id
+		ORDER BY play_count DESC, last_played_at DESC, t.title COLLATE NOCASE ASC, t.id ASC
+		LIMIT ? OFFSET ?`
+	// Placeholder order: favorites (trackSelectCols) -> progress join -> history user -> scope args.
+	args := []any{a.UserID, a.UserID}
+	args = append(args, countArgs...)
+	args = append(args, size, (page-1)*size)
+	rows, err := s.read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]HistoryRanking, 0)
+	for rows.Next() {
+		var r HistoryRanking
+		var embedded int
+		var names, ids string
+		if err := rows.Scan(&r.Track.ID, &r.PlayCount, &r.TotalMSPlayed, &r.LastPlayedAt,
+			&r.Track.ID, &r.Track.LibraryID, &r.Track.Title, &r.Track.ArtistDisplay, &r.Track.AlbumID, &r.Track.AlbumTitle, &r.Track.AlbumArtist,
+			&r.Track.DiscNo, &r.Track.TrackNo, &r.Track.Year, &r.Track.DurationMS, &r.Track.Bitrate, &r.Track.SampleRate, &r.Track.BitDepth, &r.Track.Channels,
+			&r.Track.Format, &r.Track.Codec, &r.Track.Genre, &embedded, &r.Track.CoverPath, &r.Track.CreatedAt, &r.Track.UpdatedAt,
+			&r.Track.FilePath, &r.Track.FileMtime, &r.Track.FileSize, &r.Track.Lyrics, &names, &ids, &r.Track.IsFavorite, &r.Track.ProgressMS,
+		); err != nil {
+			return nil, 0, err
+		}
+		r.Track.Embedded = embedded != 0
+		r.Track.HasCover = r.Track.Embedded || strings.TrimSpace(r.Track.CoverPath) != ""
+		if names != "" {
+			r.Track.Artists = strings.Split(names, "\x1f")
+		} else if r.Track.ArtistDisplay != "" {
+			r.Track.Artists = []string{r.Track.ArtistDisplay}
+		} else {
+			r.Track.Artists = []string{}
+		}
+		if ids != "" {
+			r.Track.ArtistIDs = strings.Split(ids, "\x1f")
+		} else {
+			r.Track.ArtistIDs = []string{}
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}
+
 func (s *Store) AddHistory(ctx context.Context, userID, trackID string, msPlayed int64) error {
 	_, err := s.write.ExecContext(ctx, `INSERT INTO play_history(id, user_id, track_id, played_at, ms_played) VALUES(?, ?, ?, ?, ?)`,
 		newID(), userID, trackID, NowMS(), msPlayed)
