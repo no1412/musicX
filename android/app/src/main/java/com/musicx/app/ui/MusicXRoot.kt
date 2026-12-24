@@ -3,6 +3,7 @@ package com.musicx.app.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -26,7 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -136,41 +140,46 @@ private fun MainScaffold(session: SessionState) {
         Triple(Routes.MINE, "我的", Icons.Default.Person),
     )
     val topRoutes = tabs.map { it.first }.toSet()
+    var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    val openNowPlaying: () -> Unit = { nowPlayingOpen = true }
+    val closeNowPlaying: () -> Unit = { nowPlayingOpen = false }
 
-    Scaffold(
-        bottomBar = {
-            Column {
-                if (playback.current != null && route != Routes.NOW_PLAYING) {
-                    MiniPlayer(onOpenNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } })
-                }
-                if (route in topRoutes) {
-                    NavigationBar {
-                        tabs.forEach { (tabRoute, label, icon: ImageVector) ->
-                            NavigationBarItem(
-                                selected = route == tabRoute,
-                                onClick = {
-                                    navController.navigate(tabRoute) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label) },
-                            )
+    BackHandler(enabled = nowPlayingOpen) { closeNowPlaying() }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                Column {
+                    if (playback.current != null) {
+                        MiniPlayer(onOpenNowPlaying = openNowPlaying)
+                    }
+                    if (route in topRoutes) {
+                        NavigationBar {
+                            tabs.forEach { (tabRoute, label, icon: ImageVector) ->
+                                NavigationBarItem(
+                                    selected = route == tabRoute,
+                                    onClick = {
+                                        navController.navigate(tabRoute) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    icon = { Icon(icon, contentDescription = label) },
+                                    label = { Text(label) },
+                                )
+                            }
                         }
                     }
                 }
-            }
-        },
-    ) { innerPadding ->
-        val openNowPlaying: () -> Unit = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
-        val back: () -> Unit = { if (!navController.popBackStack()) Unit }
-        NavHost(
-            navController = navController,
-            startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding),
-        ) {
+            },
+        ) { innerPadding ->
+            val back: () -> Unit = { if (!navController.popBackStack()) Unit }
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier.padding(innerPadding),
+            ) {
             composable(Routes.HOME) {
                 HomeScreen(
                     displayName = user.displayName.ifBlank { user.username },
@@ -206,9 +215,6 @@ private fun MainScaffold(session: SessionState) {
                     onLogout = { container.session.logout() },
                 )
             }
-            composable(Routes.NOW_PLAYING) {
-                NowPlayingScreen(onBack = back)
-            }
             composable(Routes.ALBUM, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id").orEmpty()
                 AlbumDetailScreen(albumId = id, onBack = back, onOpenNowPlaying = openNowPlaying)
@@ -241,6 +247,11 @@ private fun MainScaffold(session: SessionState) {
             composable(Routes.SETTINGS) {
                 SettingsScreen(user = user, onBack = back)
             }
+        }
+        }
+
+        if (nowPlayingOpen) {
+            NowPlayingScreen(onBack = closeNowPlaying)
         }
     }
 }

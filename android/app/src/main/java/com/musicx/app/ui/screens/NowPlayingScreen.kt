@@ -1,10 +1,12 @@
 package com.musicx.app.ui.screens
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -79,7 +83,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -87,6 +93,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -108,7 +115,9 @@ import com.musicx.app.ui.components.SimpleSeekBar
 import com.musicx.app.ui.components.TrackInfoDialog
 import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -146,6 +155,28 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
     }
 
+    var backgroundBitmap by remember(trackId) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(trackId) {
+        backgroundBitmap = null
+        val id = trackId ?: return@LaunchedEffect
+        val track = container.playback.state.value.current ?: return@LaunchedEffect
+        if (!track.hasCover) return@LaunchedEffect
+        val bytes = withContext(Dispatchers.IO) {
+            container.api.coverBytes(trackCoverPath(id, 160))
+        } ?: return@LaunchedEffect
+        val blurred = withContext(Dispatchers.Default) {
+            runCatching {
+                val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                val scaled = android.graphics.Bitmap.createScaledBitmap(source, 24, 24, true)
+                if (scaled !== source) source.recycle()
+                scaled
+            }.getOrNull()
+        }
+        if (container.playback.state.value.current?.id == id && blurred != null) {
+            backgroundBitmap = blurred.asImageBitmap()
+        }
+    }
+
     LaunchedEffect(showQueue, state.index, state.queue.size) {
         if (showQueue && state.queue.isNotEmpty()) {
             val target = (state.index - 2).coerceAtLeast(0).coerceAtMost(state.queue.lastIndex)
@@ -169,89 +200,127 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         if (current.hasCover) container.api.absolute(trackCoverPath(current.id, 800)) else ""
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val playerSize = minOf(maxWidth - 32.dp, maxHeight * 0.48f).coerceAtLeast(200.dp)
-        val swipeThreshold = with(density) { 88.dp.toPx() }
-        var dragOffset by remember(trackId) { mutableStateOf(0f) }
+    val swipeThreshold = with(density) { 88.dp.toPx() }
+    val drawerElevationPx = with(density) { 16.dp.toPx() }
+    var dragOffset by remember(trackId) { mutableStateOf(0f) }
+    val drawerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+    val background = MaterialTheme.colorScheme.background
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .offset { IntOffset(0, dragOffset.roundToInt()) }
-                .graphicsLayer { alpha = (1f - dragOffset / (swipeThreshold * 3f)).coerceIn(0.55f, 1f) }
-                .pointerInput(trackId, showLyrics) {
-                    if (showLyrics) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        var totalY = 0f
-                        var moved = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val dy = change.positionChange().y
-                            if (dy != 0f) {
-                                totalY += dy
-                                if (!moved && totalY > viewConfiguration.touchSlop) moved = true
-                                if (moved) {
-                                    change.consume()
-                                    dragOffset = totalY.coerceAtLeast(0f)
-                                }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, dragOffset.roundToInt()) }
+            .graphicsLayer {
+                shadowElevation = if (dragOffset > 0f) drawerElevationPx else 0f
+                shape = drawerShape
+                clip = dragOffset > 0f
+            }
+            .background(background)
+            .pointerInput(trackId, showLyrics) {
+                if (showLyrics) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var totalY = 0f
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val dy = change.positionChange().y
+                        if (dy != 0f) {
+                            totalY += dy
+                            if (!moved && totalY > viewConfiguration.touchSlop) moved = true
+                            if (moved) {
+                                change.consume()
+                                dragOffset = totalY.coerceAtLeast(0f)
                             }
                         }
-                        if (moved) {
-                            val shouldDismiss = dragOffset > swipeThreshold
-                            dragOffset = 0f
-                            if (shouldDismiss) onBack()
-                        }
+                    }
+                    if (moved) {
+                        val shouldDismiss = dragOffset > swipeThreshold
+                        dragOffset = 0f
+                        if (shouldDismiss) onBack()
                     }
                 }
-                .padding(horizontal = 16.dp),
+            },
+    ) {
+        val bgBitmap = backgroundBitmap
+        if (bgBitmap != null) {
+            Image(
+                bitmap = bgBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            background.copy(alpha = 0.62f),
+                            background.copy(alpha = 0.78f),
+                            background.copy(alpha = 0.93f),
+                        ),
+                    ),
+                ),
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val playerSize = minOf(maxWidth - 32.dp, maxHeight * 0.48f).coerceAtLeast(200.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
             ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-                Text(
-                    "正在播放",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(48.dp))
-            }
-            Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    Text(
+                        "正在播放",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(48.dp))
+                }
+                Spacer(Modifier.height(4.dp))
 
-            Spacer(Modifier.weight(1f))
+                if (!showLyrics) {
+                    Spacer(Modifier.weight(1f))
+                    VinylRecordPlayer(
+                        playerSize = playerSize,
+                        coverUrl = coverUrl,
+                        playing = state.isPlaying,
+                        onClick = { showLyrics = true },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    LyricsPanel(
+                        lyricsText = lyricsText,
+                        lyricsError = lyricsError,
+                        positionMs = state.positionMs,
+                        onRetry = {
+                            lyricsText = null
+                            lyricsError = null
+                            lyricsRetry++
+                        },
+                        onShowRecord = { showLyrics = false },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
 
-            if (!showLyrics) {
-                VinylRecordPlayer(
-                    playerSize = playerSize,
-                    coverUrl = coverUrl,
-                    playing = state.isPlaying,
-                    onClick = { showLyrics = true },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            } else {
-                LyricsPanel(
-                    lyricsText = lyricsText,
-                    lyricsError = lyricsError,
-                    positionMs = state.positionMs,
-                    onRetry = {
-                        lyricsText = null
-                        lyricsError = null
-                        lyricsRetry++
-                    },
-                    onShowRecord = { showLyrics = false },
-                    modifier = Modifier.fillMaxWidth().height(playerSize),
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // --- song info + controls anchored to the bottom ---
+                // --- song info + controls anchored to the bottom ---
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -396,7 +465,8 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, contentDescription = "播放队列") }
                 IconButton(onClick = { showInfo = true }) { Icon(Icons.Default.Info, contentDescription = "歌曲信息") }
             }
-            Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
+            }
         }
     }
 
