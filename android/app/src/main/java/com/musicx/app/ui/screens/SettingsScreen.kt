@@ -3,6 +3,8 @@ package com.musicx.app.ui.screens
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,8 +49,11 @@ import com.musicx.app.core.model.User
 import com.musicx.app.ui.components.AvatarImage
 import com.musicx.app.ui.components.LocalAppContainer
 import com.musicx.app.ui.imageUriToDataUrl
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 fun SettingsScreen(user: User, onBack: () -> Unit) {
     val container = LocalAppContainer.current
@@ -188,6 +193,26 @@ fun SettingsScreen(user: User, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = { confirmClearQueue = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("清除当前账号的本地播放队列快照")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        val loader = Coil.imageLoader(context)
+                                        loader.memoryCache?.clear()
+                                        loader.diskCache?.clear()
+                                    }
+                                    Toast.makeText(context, "封面缓存已清除", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, e.message ?: "清除缓存失败", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("清除封面缓存")
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { confirmForgetServer = true }, modifier = Modifier.fillMaxWidth()) {

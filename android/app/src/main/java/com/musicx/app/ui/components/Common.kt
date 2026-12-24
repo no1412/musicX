@@ -357,6 +357,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
     var newName by remember { mutableStateOf("") }
     var newDesc by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    var playlistFilter by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -423,12 +424,28 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                     Text("新建歌单")
                 }
                 Spacer(Modifier.height(8.dp))
+                if ((playlists?.size ?: 0) > 8) {
+                    OutlinedTextField(
+                        value = playlistFilter,
+                        onValueChange = { playlistFilter = it },
+                        placeholder = { Text("筛选歌单") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val filteredPlaylists = playlists.orEmpty().filter { p ->
+                    playlistFilter.isBlank() ||
+                        p.name.contains(playlistFilter.trim(), ignoreCase = true) ||
+                        p.description.contains(playlistFilter.trim(), ignoreCase = true)
+                }
                 when {
                     playlists == null && error == null -> LoadingBox()
                     playlists?.isEmpty() == true -> EmptyBox("还没有歌单，点击上方新建")
+                    filteredPlaylists.isEmpty() -> EmptyBox("没有匹配的歌单")
                     else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                        items(playlists.orEmpty(), key = { it.id }) { p ->
+                        items(filteredPlaylists, key = { it.id }) { p ->
                             val added = p.hasTrack
                             val coverUrl = remember(p.id, p.updatedAt) {
                                 container.api.absolute(playlistCoverPath(p.id, 120) + "&v=${p.updatedAt}")

@@ -23,11 +23,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -225,6 +227,7 @@ fun PlaylistDetailScreen(
     var showDelete by remember { mutableStateOf(false) }
     var showAddTracks by remember { mutableStateOf(false) }
     var showCoverSheet by remember { mutableStateOf(false) }
+    var trackFilter by remember { mutableStateOf("") }
 
     LaunchedEffect(playlistId, reloadKey) {
         error = null
@@ -286,6 +289,13 @@ fun PlaylistDetailScreen(
             else -> {
                 val p = playlist!!
                 val tracks = p.tracks
+                val filterActive = trackFilter.isNotBlank()
+                val visibleTracks = if (!filterActive) tracks else tracks.filter { t ->
+                    val q = trackFilter.trim()
+                    t.title.contains(q, ignoreCase = true) ||
+                        t.artistDisplay.contains(q, ignoreCase = true) ||
+                        t.albumTitle.contains(q, ignoreCase = true)
+                }
                 fun updateTracks(newTracks: List<Track>) {
                     playlist = p.copy(tracks = newTracks, trackCount = newTracks.size)
                 }
@@ -356,31 +366,52 @@ fun PlaylistDetailScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("添加歌曲")
                             }
+                            if (tracks.size > 5) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = trackFilter,
+                                    onValueChange = { trackFilter = it },
+                                    placeholder = { Text("在歌单内筛选歌曲、歌手或专辑") },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (trackFilter.isNotEmpty()) {
+                                            IconButton(onClick = { trackFilter = "" }) {
+                                                Icon(Icons.Default.Clear, contentDescription = "清空筛选")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                     if (tracks.isEmpty()) {
                         item { EmptyBox("歌单里还没有歌曲") }
+                    } else if (visibleTracks.isEmpty()) {
+                        item { EmptyBox("没有匹配的歌曲") }
                     }
-                    itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                    itemsIndexed(visibleTracks, key = { _, t -> t.id }) { _, track ->
+                        val actualIndex = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                         TrackRow(
                             track = track,
                             onClick = {
-                                container.playback.playTracks(tracks, index)
+                                container.playback.playTracks(tracks, actualIndex)
                                 onOpenNowPlaying()
                             },
-                            onMoveUp = if (index > 0) {
+                            onMoveUp = if (!filterActive && actualIndex > 0) {
                                 {
                                     val mutable = tracks.toMutableList()
-                                    val moved = mutable.removeAt(index)
-                                    mutable.add(index - 1, moved)
+                                    val moved = mutable.removeAt(actualIndex)
+                                    mutable.add(actualIndex - 1, moved)
                                     reorder(mutable)
                                 }
                             } else null,
-                            onMoveDown = if (index < tracks.lastIndex) {
+                            onMoveDown = if (!filterActive && actualIndex < tracks.lastIndex) {
                                 {
                                     val mutable = tracks.toMutableList()
-                                    val moved = mutable.removeAt(index)
-                                    mutable.add(index + 1, moved)
+                                    val moved = mutable.removeAt(actualIndex)
+                                    mutable.add(actualIndex + 1, moved)
                                     reorder(mutable)
                                 }
                             } else null,

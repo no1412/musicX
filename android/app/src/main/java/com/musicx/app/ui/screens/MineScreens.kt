@@ -269,6 +269,10 @@ fun HistoryScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ListHeader("最近播放", onBack) {
             if (items.isNotEmpty()) {
+                TextButton(onClick = {
+                    container.playback.playTracks(items.map { it.track }, 0)
+                    onOpenNowPlaying()
+                }) { Text("播放全部") }
                 TextButton(onClick = { confirmClear = true }) { Text("清空", color = MaterialTheme.colorScheme.error) }
             }
         }
