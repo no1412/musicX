@@ -26,3 +26,8 @@ backend/coverage.out
 Thumbs.db
 .idea/
 .vscode/
+
+# Local skill credentials / runtime
+.opencode/skills/*/local.env
+.opencode/skills/*/runtime/
+.opencode/skills/*/scripts/__pycache__/

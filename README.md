@@ -216,6 +216,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 
 - 未设置 `MUSICX_TEST_FFMPEG` / `MUSICX_TEST_FFPROBE` 时会尝试在 `PATH` 中查找；找不到时依赖 FFmpeg 的集成测试会自动跳过。
 - 集成测试位于 `backend/internal/server/`：`auth_test.go`（初始化/登录/CSRF/限流/会话失效/最后管理员/开放注册）、`scan_test.go`（增量扫描、缺失恢复、错误记录）、`e2e_test.go`（目录/搜索/歌词、Range 流、转码、用户隔离与授权、收藏/历史/进度、歌单、备份、后台管理）。
+- 项目内置 OpenCode 技能 `.opencode/skills/musicx-dev/`，整理了项目核心上下文与线上部署、数据库检查、临时管理员会话、Chrome CDP 截图/UI 回归等脚本。本地凭据与运行时文件放在同目录 `local.env` 和 `runtime/`（已由 `.gitignore` 忽略，模板见 `local.env.example`，切勿提交真实凭据）。
 
 ## API 概览
 
