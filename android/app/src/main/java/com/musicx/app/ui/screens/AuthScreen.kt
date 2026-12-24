@@ -1,5 +1,6 @@
 package com.musicx.app.ui.screens
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -28,18 +30,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.musicx.app.core.SessionState
+import kotlinx.coroutines.delay
 
 @Composable
 fun AuthScreen(
@@ -50,18 +55,20 @@ fun AuthScreen(
     onForgetServer: () -> Unit,
 ) {
     val showServerForm = state.authStatus == null
+    val scrollState = rememberScrollState()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
+            .imePadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -107,7 +114,7 @@ fun AuthScreen(
                         }
                     }
                 } else {
-                    LoginForm(state, onLogin, onRegister)
+                    LoginForm(state, scrollState, onLogin, onRegister)
                 }
                 Spacer(Modifier.height(16.dp))
                 TextButton(onClick = onForgetServer) { Text("更换服务器") }
@@ -164,6 +171,7 @@ private fun ServerForm(state: SessionState, onConnect: (String) -> Unit) {
 @Composable
 private fun LoginForm(
     state: SessionState,
+    scrollState: ScrollState,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
 ) {
@@ -171,6 +179,15 @@ private fun LoginForm(
     var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordFocused by remember { mutableStateOf(false) }
+
+    // When the IME opens, keep the password field and login button above it.
+    LaunchedEffect(passwordFocused) {
+        if (passwordFocused) {
+            delay(280)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Text(
         state.serverUrl,
@@ -211,7 +228,9 @@ private fun LoginForm(
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { passwordFocused = it.isFocused },
         enabled = !state.submitting,
     )
     if (!state.error.isNullOrBlank()) {

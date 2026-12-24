@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ fun SearchScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var recents by remember { mutableStateOf(container.prefs.recentSearches) }
     var searchNonce by remember { mutableStateOf(0) }
+    var filter by remember { mutableStateOf(0) }
 
     LaunchedEffect(query, searchNonce) {
         val q = query.trim()
@@ -142,17 +144,37 @@ fun SearchScreen(
             error != null -> ErrorBox(error, onRetry = { searchNonce++ })
             r != null -> {
                 val allEmpty = r.tracks.isEmpty() && r.albums.isEmpty() && r.artists.isEmpty()
+                val showTracks = filter == 0 || filter == 1
+                val showAlbums = filter == 0 || filter == 2
+                val showArtists = filter == 0 || filter == 3
+                val hasVisible = (showTracks && r.tracks.isNotEmpty()) ||
+                    (showAlbums && r.albums.isNotEmpty()) ||
+                    (showArtists && r.artists.isNotEmpty())
                 LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    if (allEmpty) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("全部", "歌曲", "专辑", "歌手").forEachIndexed { index, label ->
+                                FilterChip(
+                                    selected = filter == index,
+                                    onClick = { filter = index },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                    if (!hasVisible) {
                         item {
                             Text(
-                                "没有找到与「${r.query}」相关的内容",
+                                if (allEmpty) "没有找到与「${r.query}」相关的内容" else "该分类下没有结果",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(24.dp),
                             )
                         }
                     }
-                    if (r.albums.isNotEmpty()) {
+                    if (showAlbums && r.albums.isNotEmpty()) {
                         item { SectionHeader("专辑") }
                         item {
                             LazyRow(
@@ -165,7 +187,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (r.artists.isNotEmpty()) {
+                    if (showArtists && r.artists.isNotEmpty()) {
                         item { SectionHeader("歌手") }
                         item {
                             LazyRow(
@@ -178,7 +200,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (r.tracks.isNotEmpty()) {
+                    if (showTracks && r.tracks.isNotEmpty()) {
                         item { SectionHeader("歌曲") }
                         itemsIndexed(r.tracks, key = { _, t -> "track_${t.id}" }) { index, track ->
                             TrackRow(track = track, onClick = {
