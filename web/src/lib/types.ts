@@ -48,6 +48,9 @@ export interface Track {
   progress_ms: number
   created_at: number
   updated_at: number
+  /** Display-only library name and path relative to the library root (track detail only). */
+  library_name?: string
+  rel_path?: string
 }
 
 export interface AlbumSummary {
@@ -91,6 +94,21 @@ export interface Paged<T> {
   total: number
   page: number
   page_size: number
+}
+
+/** One page of the deterministic shuffled library ordering; reuse `seed` for later pages. */
+export interface RandomTracksResponse extends Paged<Track> {
+  seed: number
+}
+
+export interface TranscodeCacheInfo {
+  file_count: number
+  size_bytes: number
+  max_bytes: number
+  max_gb: number
+  retain_days: number
+  allowed_gb?: number[]
+  allowed_days?: number[]
 }
 
 export interface HomeStats {

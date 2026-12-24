@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, Disc3, Heart, History, Library, ListMusic, Mic, Music2, Play, Shuffle } from 'lucide-react'
+import { ArrowRight, Disc3, Heart, History, Library, ListMusic, Loader2, Mic, Music2, Play, Shuffle } from 'lucide-react'
 import { errorMessage, get } from '../lib/api'
 import { coverUrl, formatTime, relativeTime } from '../lib/format'
 import type { HomeData, Track } from '../lib/types'
@@ -77,6 +78,7 @@ function ContinueCard({ track }: { track: Track }) {
 export function HomePage() {
   const user = useCurrentUser()
   const toast = useUI((s) => s.toast)
+  const [shuffling, setShuffling] = useState(false)
 
   const home = useQuery({
     queryKey: ['home'],
@@ -88,8 +90,20 @@ export function HomePage() {
 
   const playRecent = (shuffle: boolean) => {
     if (!data?.recent_tracks.length) return
-    usePlayer.getState().playQueue(data.recent_tracks, 0)
-    if (shuffle && data.recent_tracks.length > 1) usePlayer.getState().toggleShuffle()
+    usePlayer.getState().playQueue(data.recent_tracks, 0, shuffle)
+  }
+
+  const playRandom = async () => {
+    if (shuffling) return
+    setShuffling(true)
+    try {
+      const ok = await usePlayer.getState().playRandomLibrary()
+      if (!ok) toast('音乐库里还没有可播放的歌曲', 'error')
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setShuffling(false)
+    }
   }
 
   const addAllRecent = () => {
@@ -122,8 +136,14 @@ export function HomePage() {
                 <Play size={16} fill="currentColor" />
                 播放最近添加
               </button>
-              <button type="button" className="btn-secondary" onClick={() => playRecent(true)}>
-                <Shuffle size={16} />
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void playRandom()}
+                disabled={shuffling}
+                title="从全部歌曲中随机播放，播放队列会边播边加载"
+              >
+                {shuffling ? <Loader2 size={16} className="animate-spin" /> : <Shuffle size={16} />}
                 随机播放
               </button>
               <button type="button" className="btn-ghost" onClick={addAllRecent}>

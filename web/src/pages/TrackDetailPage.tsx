@@ -11,6 +11,7 @@ import {
   ListMusic,
   ListPlus,
   Loader2,
+  MapPin,
   Music2,
   Pause,
   Play,
@@ -23,6 +24,7 @@ import { audioInfoLine, downloadUrl, formatDate, formatDuration, formatTime, qua
 import { invalidateLibrary } from '../lib/invalidate'
 import type { Track } from '../lib/types'
 import { useLyrics } from '../hooks/useLyrics'
+import { useBack, useScrollToTop } from '../hooks/useScroll'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
 import { ArtistLinks } from '../components/ArtistLinks'
@@ -74,18 +76,25 @@ export function TrackDetailPage() {
     onError: (err) => toast(errorMessage(err), 'error'),
   })
 
-  const back = (
-    <Link to="/songs" className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300">
+  const back = useBack('/songs')
+  useScrollToTop()
+
+  const backLink = (
+    <button
+      type="button"
+      onClick={back}
+      className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300"
+    >
       <ChevronLeft size={16} />
-      返回全部歌曲
-    </Link>
+      返回
+    </button>
   )
 
   if (query.isLoading) return <PageLoader />
   if (query.isError) {
     return (
       <div>
-        {back}
+        {backLink}
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       </div>
     )
@@ -93,7 +102,7 @@ export function TrackDetailPage() {
   if (!track) {
     return (
       <div>
-        {back}
+        {backLink}
         <EmptyState icon={<Music2 size={32} />} title="歌曲不存在" description="这首歌曲可能已被移除，或你无权访问其所在的媒体库。" />
       </div>
     )
@@ -120,7 +129,7 @@ export function TrackDetailPage() {
 
   return (
     <div>
-      {back}
+      {backLink}
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-amber-500/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 -left-16 h-72 w-72 rounded-full bg-orange-500/10 blur-3xl" />
@@ -254,6 +263,18 @@ export function TrackDetailPage() {
                 </InfoRow>
               ) : null}
               <InfoRow label="添加时间">{formatDate(track.created_at)}</InfoRow>
+              {track.library_name || track.rel_path ? (
+                <InfoRow label="位置">
+                  <span className="flex items-start justify-end gap-1.5">
+                    <MapPin size={13} className="mt-1 flex-none text-amber-400/80" />
+                    <span className="min-w-0 break-all text-xs leading-relaxed">
+                      {track.library_name ? <span className="font-medium text-cream">{track.library_name}</span> : null}
+                      {track.library_name && track.rel_path ? <span className="text-mute"> / </span> : null}
+                      {track.rel_path ? <span className="font-mono text-[11px] text-sand/90">{track.rel_path}</span> : null}
+                    </span>
+                  </span>
+                </InfoRow>
+              ) : null}
             </dl>
           </section>
         </aside>

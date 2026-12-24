@@ -24,8 +24,7 @@ export function FavoritesPage() {
 
   const playAll = (shuffle: boolean) => {
     if (!items.length) return
-    usePlayer.getState().playQueue(items, 0)
-    if (shuffle && items.length > 1) usePlayer.getState().toggleShuffle()
+    usePlayer.getState().playQueue(items, 0, shuffle)
   }
 
   return (

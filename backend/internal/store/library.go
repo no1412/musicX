@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -141,6 +143,102 @@ func (s *Store) ListTracks(ctx context.Context, a Access, f TrackFilter) ([]Trac
 		return nil, 0, err
 	}
 	return tracks, total, nil
+}
+
+// ListRandomTracks returns a deterministic pseudo-random ordering of all accessible tracks
+// for the given seed. Stable paging lets clients lazily extend a shuffled queue without
+// loading the entire library up front. Excluded track IDs are removed from every page.
+func (s *Store) ListRandomTracks(ctx context.Context, a Access, seed int64, page, pageSize int, exclude []string) ([]Track, int, error) {
+	page, size := normalizePage(page, pageSize)
+	if size > 200 {
+		size = 200
+	}
+	if seed <= 0 {
+		seed = 1
+	}
+	seed = seed % 2147483647
+	if seed <= 0 {
+		seed += 2147483646
+	}
+	where := []string{"t.missing = 0"}
+	args := []any{}
+	scope, scopeArgs := accessibleSQL(a, "t")
+	where = append(where, scope)
+	args = append(args, scopeArgs...)
+	if len(exclude) > 0 {
+		if len(exclude) > 200 {
+			exclude = exclude[:200]
+		}
+		placeholders := make([]string, 0, len(exclude))
+		for _, id := range exclude {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			placeholders = append(placeholders, "?")
+			args = append(args, id)
+		}
+		if len(placeholders) > 0 {
+			where = append(where, "t.id NOT IN ("+strings.Join(placeholders, ",")+")")
+		}
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM tracks t JOIN albums al ON al.id = t.album_id WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	// original/"0" means keep the source bitrate; a nonlinear xorshift/multiply mix of the
+	// rowid and seed scatters tracks across the library for any seed while staying
+	// deterministic so pages never overlap or skip. SQLite has no XOR operator, so
+	// a ^ b is expressed as (a | b) - (a & b).
+	orderExpr, orderArgs := randomOrderExpr(seed)
+	query := `SELECT ` + trackSelectCols + trackFrom + ` WHERE ` + whereSQL +
+		` ORDER BY ` + orderExpr + ` ASC, t.id ASC LIMIT ? OFFSET ?`
+	qargs := make([]any, 0, 2+len(args)+len(orderArgs)+2)
+	qargs = append(qargs, a.UserID, a.UserID)
+	qargs = append(qargs, args...)
+	qargs = append(qargs, orderArgs...)
+	qargs = append(qargs, size, (page-1)*size)
+	tracks, err := s.collectTracks(ctx, query, qargs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return tracks, total, nil
+}
+
+// randomOrderExpr builds a SQLite order expression with positional seed placeholders.
+func randomOrderExpr(seed int64) (string, []any) {
+	seed = seed % 2147483647
+	x := `(((t.rowid * 1103515245 + ?) & 2147483647))`
+	for i, shift := 0, 15; i < 2; i, shift = i+1, shift-2 {
+		shifted := fmt.Sprintf("((%s) >> %d)", x, shift)
+		xored := fmt.Sprintf("(((%s) | (%s)) - ((%s) & (%s)))", x, shifted, x, shifted)
+		x = fmt.Sprintf("(((%s) * 1103515245) & 2147483647)", xored)
+	}
+	n := strings.Count(x, "?")
+	args := make([]any, n)
+	for i := range args {
+		args[i] = seed
+	}
+	return x, args
+}
+
+// TrackLocation resolves a display-friendly location: the library name plus the file's
+// path relative to the library root. Raw server root paths are never exposed.
+func (s *Store) TrackLocation(ctx context.Context, libraryID, filePath string) (string, string, error) {
+	var name, root string
+	err := s.read.QueryRowContext(ctx, `SELECT name, root_path FROM libraries WHERE id = ?`, libraryID).Scan(&name, &root)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	rel, err := filepath.Rel(root, filePath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		rel = filepath.Base(filePath)
+	}
+	return name, filepath.ToSlash(rel), nil
 }
 
 func (s *Store) GetTrack(ctx context.Context, a Access, userID, id string) (*Track, error) {

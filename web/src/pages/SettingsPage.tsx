@@ -1,15 +1,25 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, KeyRound, Library, Music2, Palette, PlayCircle, Save, UserRound } from 'lucide-react'
-import { errorMessage, get, patch, post } from '../lib/api'
+import { CheckCircle2, HardDrive, KeyRound, Library, Music2, Palette, PlayCircle, RefreshCw, Save, UserRound } from 'lucide-react'
+import { del, errorMessage, get, patch, post, put } from '../lib/api'
+import { formatBytes } from '../lib/format'
 import { THEMES } from '../lib/theme'
-import type { HealthInfo, MeResponse, User } from '../lib/types'
+import type { HealthInfo, MeResponse, TranscodeCacheInfo, User } from '../lib/types'
 import { useMe } from '../hooks/useAuth'
+import { useScrollToTop } from '../hooks/useScroll'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
-import { Field, PageLoader, Spinner } from '../components/ui'
+import { ConfirmDialog, Field, PageLoader, Spinner } from '../components/ui'
 
-const BITRATES = [128, 192, 256, 320]
+const BITRATES: { value: number; label: string }[] = [
+  { value: 0, label: '原始' },
+  { value: 128, label: '128 kbps' },
+  { value: 192, label: '192 kbps' },
+  { value: 256, label: '256 kbps' },
+  { value: 320, label: '320 kbps' },
+]
+const CACHE_SIZES = [1, 4, 8, 16]
+const CACHE_RETAIN_DAYS = [7, 14, 21]
 
 export function SettingsPage() {
   const qc = useQueryClient()
@@ -19,17 +29,45 @@ export function SettingsPage() {
   const { data, isLoading } = useMe()
   const bitrate = usePlayer((s) => s.bitrate)
   const sourceMode = usePlayer((s) => s.sourceMode)
+  useScrollToTop()
 
   const [displayName, setDisplayName] = useState<string | null>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [clearCacheOpen, setClearCacheOpen] = useState(false)
 
   const health = useQuery({
     queryKey: ['health'],
     queryFn: () => get<HealthInfo>('/health'),
     staleTime: 60_000,
     retry: false,
+  })
+
+  const cacheQuery = useQuery({
+    queryKey: ['transcode-cache'],
+    queryFn: () => get<TranscodeCacheInfo>('/settings/transcode-cache'),
+    staleTime: 10_000,
+  })
+
+  const updateCache = useMutation({
+    mutationFn: (payload: { max_gb?: number; retain_days?: number }) =>
+      put<TranscodeCacheInfo>('/admin/settings/transcode-cache', payload),
+    onSuccess: (res) => {
+      qc.setQueryData(['transcode-cache'], res)
+      toast('转码缓存设置已保存', 'success')
+    },
+    onError: (err) => toast(errorMessage(err), 'error'),
+  })
+
+  const clearCache = useMutation({
+    mutationFn: () => del<TranscodeCacheInfo>('/admin/settings/transcode-cache'),
+    onSuccess: (res) => {
+      qc.setQueryData(['transcode-cache'], res)
+      setClearCacheOpen(false)
+      toast('转码缓存已清空', 'success')
+    },
+    onError: (err) => toast(errorMessage(err), 'error'),
   })
 
   const profile = useMutation({
@@ -56,6 +94,8 @@ export function SettingsPage() {
   if (isLoading) return <PageLoader />
   if (!data) return null
   const { user, libraries } = data
+  const isAdmin = user.role === 'admin'
+  const cache = cacheQuery.data
   const nameValue = displayName ?? user.display_name
 
   const saveProfile = (e: FormEvent) => {
@@ -101,8 +141,8 @@ export function SettingsPage() {
           <Palette size={18} className="text-amber-400" />
           外观主题
         </h2>
-        <p className="mt-1 text-xs text-mute">选择喜欢的界面配色，切换立即生效并保存在当前浏览器中。</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <p className="mt-1 text-xs text-mute">只保留深色与浅色两种外观，切换立即生效并保存在当前浏览器中。</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {THEMES.map((t) => {
             const active = theme === t.id
             return (
@@ -224,32 +264,163 @@ export function SettingsPage() {
           <PlayCircle size={18} className="text-amber-400" />
           播放与转码
         </h2>
-        <div className="mt-4 space-y-4">
+        <div className="mt-4 space-y-5">
           <div>
             <div className="label">转码码率</div>
             <div className="flex flex-wrap gap-2">
-              {BITRATES.map((bps) => (
+              {BITRATES.map((option) => (
                 <button
-                  key={bps}
+                  key={option.value}
                   type="button"
                   onClick={() => {
-                    usePlayer.getState().setBitrate(bps)
-                    toast(`转码码率已设为 ${bps} kbps`, 'success')
+                    usePlayer.getState().setBitrate(option.value)
+                    toast(option.value === 0 ? '转码码率已设为原始码率' : `转码码率已设为 ${option.value} kbps`, 'success')
                   }}
                   className={`rounded-xl border px-4 py-2 text-sm font-medium transition ${
-                    bitrate === bps ? 'border-amber-500/60 bg-amber-500/15 text-amber-200' : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
+                    bitrate === option.value
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                      : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
                   }`}
                 >
-                  {bps} kbps
+                  {option.label}
                 </button>
               ))}
             </div>
             <p className="mt-2 text-xs leading-relaxed text-mute">
-              浏览器可直接播放的格式（MP3、FLAC、AAC、M4A、OGG、WAV 等）会直接流式传输，不消耗服务器转码资源。APE、DSD、WMA、DTS 等浏览器不支持的格式会由服务器用 FFmpeg 实时转成 MP3，码率越高音质越好、占用带宽越多。正在转码播放时切换码率会从当前位置重新开始。
+              浏览器可直接播放的格式（MP3、FLAC、AAC、M4A、OGG、WAV 等）会直接流式传输，不消耗服务器转码资源。APE、DSD、WMA、DTS
+              等浏览器不支持的格式会由服务器用 FFmpeg 实时转成 MP3。默认使用「原始码率」，即按源文件自身码率转码（最高 320 kbps）；也可以手动选择固定码率，码率越高音质越好、占用带宽越多。正在转码播放时切换码率会从当前位置重新开始。
             </p>
             <p className="mt-1.5 text-xs text-mute">
-              当前播放来源：{sourceMode === 'transcode' ? '服务器转码' : sourceMode === 'native' ? '直接播放' : '未在播放'}
+              当前播放来源：
+              {sourceMode === 'transcode'
+                ? `服务器转码（${bitrate === 0 ? '原始码率' : `${bitrate} kbps`}）`
+                : sourceMode === 'native'
+                  ? '直接播放'
+                  : '未在播放'}
             </p>
+          </div>
+
+          <div className="border-t border-ink-700/60 pt-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium text-cream">
+                  <HardDrive size={15} className="text-amber-400" />
+                  转码缓存
+                </div>
+                <p className="mt-0.5 text-xs text-mute">完成的转码文件会缓存到服务器磁盘，再次播放同一首歌时直接命中缓存，不再重复转码。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn h-8 w-8"
+                title="刷新缓存状态"
+                aria-label="刷新缓存状态"
+                onClick={() => void cacheQuery.refetch()}
+                disabled={cacheQuery.isFetching}
+              >
+                <RefreshCw size={14} className={cacheQuery.isFetching ? 'animate-spin' : ''} />
+              </button>
+            </div>
+
+            {cacheQuery.isLoading ? (
+              <p className="mt-3 text-xs text-mute">正在读取缓存状态…</p>
+            ) : cacheQuery.isError ? (
+              <p className="mt-3 text-xs text-rose-300">{errorMessage(cacheQuery.error)}</p>
+            ) : cache ? (
+              <div className="mt-3 space-y-3">
+                <div className="rounded-xl border border-ink-700/70 bg-ink-900/50 p-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                    <span className="font-semibold text-cream">
+                      {formatBytes(cache.size_bytes)}
+                      <span className="ml-1 text-xs font-normal text-mute">/ {cache.max_gb} GB</span>
+                    </span>
+                    <span className="text-xs text-mute">{cache.file_count} 个缓存文件</span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-700">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+                      style={{
+                        width: `${cache.max_bytes > 0 ? Math.min(100, (cache.size_bytes / cache.max_bytes) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mute">
+                    <span>自动清理周期：{cache.retain_days} 天（超过周期的旧缓存会被清理）</span>
+                    {isAdmin && cache.file_count > 0 ? (
+                      <button
+                        type="button"
+                        className="text-rose-300 transition hover:text-rose-200 disabled:opacity-50"
+                        onClick={() => setClearCacheOpen(true)}
+                        disabled={clearCache.isPending}
+                      >
+                        {clearCache.isPending ? '清理中…' : '立即清空缓存'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {isAdmin ? (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="label">缓存上限</div>
+                        <div className="flex flex-wrap gap-2">
+                          {CACHE_SIZES.map((gb) => {
+                            const active = cache.max_gb === gb
+                            return (
+                              <button
+                                key={gb}
+                                type="button"
+                                disabled={updateCache.isPending}
+                                onClick={() => {
+                                  if (!active) updateCache.mutate({ max_gb: gb })
+                                }}
+                                className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition disabled:opacity-50 ${
+                                  active
+                                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                                    : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
+                                }`}
+                              >
+                                {gb} GB
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="label">自动清理周期</div>
+                        <div className="flex flex-wrap gap-2">
+                          {CACHE_RETAIN_DAYS.map((days) => {
+                            const active = cache.retain_days === days
+                            return (
+                              <button
+                                key={days}
+                                type="button"
+                                disabled={updateCache.isPending}
+                                onClick={() => {
+                                  if (!active) updateCache.mutate({ retain_days: days })
+                                }}
+                                className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition disabled:opacity-50 ${
+                                  active
+                                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                                    : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
+                                }`}
+                              >
+                                {days} 天
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-mute/80">
+                      调低缓存上限后会立即按最近最少使用顺序清理超出部分；超过清理周期的缓存文件会在后台自动删除。清空缓存不会影响正在播放的音频。
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-mute">缓存上限与自动清理周期由管理员统一设置。</p>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       </section>
@@ -280,6 +451,17 @@ export function SettingsPage() {
       <div className="pb-4 text-center text-xs text-mute/70">
         MusicX {health.data?.version ? `v${health.data.version}` : ''} · 自托管音乐服务
       </div>
+
+      <ConfirmDialog
+        open={clearCacheOpen}
+        title="清空转码缓存"
+        message={<>确定要清空服务器上的全部转码缓存吗？缓存文件会被删除，之后播放需要重新转码，正在播放的音频不受影响。</>}
+        confirmText="清空缓存"
+        danger
+        loading={clearCache.isPending}
+        onConfirm={() => clearCache.mutate()}
+        onClose={() => setClearCacheOpen(false)}
+      />
     </div>
   )
 }

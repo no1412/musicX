@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListMusic, Plus } from 'lucide-react'
 import { errorMessage, get, post } from '../lib/api'
 import { invalidatePlaylists } from '../lib/invalidate'
-import type { PlaylistSummary } from '../lib/types'
+import type { Paged, PlaylistSummary } from '../lib/types'
 import { useUI } from '../stores/ui'
 import { ArtistLinks } from './ArtistLinks'
 import { Modal, Spinner } from './ui'
@@ -18,8 +18,8 @@ export function PlaylistPicker() {
   const [added, setAdded] = useState<Record<string, string>>({})
 
   const playlists = useQuery({
-    queryKey: ['playlists'],
-    queryFn: () => get<{ items: PlaylistSummary[] }>('/playlists'),
+    queryKey: ['playlists', 'picker'],
+    queryFn: () => get<Paged<PlaylistSummary>>('/playlists?page_size=200'),
     enabled: Boolean(track),
   })
 

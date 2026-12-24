@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { Music2, Play, Search, Shuffle, X } from 'lucide-react'
 import { errorMessage, get, qs } from '../lib/api'
 import type { Paged, Track } from '../lib/types'
+import { useScrollRestoration } from '../hooks/useScroll'
 import { usePlayer } from '../stores/player'
 import { TrackTable } from '../components/TrackTable'
-import { EmptyState, ErrorState, PageLoader, Pagination } from '../components/ui'
+import { InfiniteScrollFooter } from '../components/InfiniteScroll'
+import { EmptyState, ErrorState, PageLoader } from '../components/ui'
 
 const SORTS: { value: string; label: string }[] = [
   { value: 'title', label: '按标题' },
@@ -19,15 +21,17 @@ const PAGE_SIZE = 50
 
 export function SongsPage() {
   const [params, setParams] = useSearchParams()
-  const page = Math.max(1, parseInt(params.get('page') ?? '1', 10) || 1)
+  const location = useLocation()
   const sort = params.get('sort') ?? 'title'
   const qParam = params.get('q') ?? ''
   const [term, setTerm] = useState(qParam)
+  const scrollKey = location.pathname + location.search
 
   const update = (patch: Record<string, string | null>) => {
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
+        next.delete('page')
         for (const [k, v] of Object.entries(patch)) {
           if (v === null || v === '') next.delete(k)
           else next.set(k, v)
@@ -43,23 +47,41 @@ export function SongsPage() {
     setTerm(qParam)
   }, [qParam])
 
-  const query = useQuery({
-    queryKey: ['tracks', { page, sort, q: qParam }],
-    queryFn: () => get<Paged<Track>>(`/tracks${qs({ page, page_size: PAGE_SIZE, sort, q: qParam })}`),
-    placeholderData: (prev) => prev,
+  const query = useInfiniteQuery({
+    queryKey: ['tracks', { sort, q: qParam }],
+    queryFn: ({ pageParam }) =>
+      get<Paged<Track>>(`/tracks${qs({ page: pageParam, page_size: PAGE_SIZE, sort, q: qParam })}`),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0)
+      if (lastPage.items.length === 0 || loaded >= lastPage.total) return undefined
+      return allPages.length + 1
+    },
   })
 
-  const items = query.data?.items ?? []
-  const total = query.data?.total ?? 0
+  useScrollRestoration(scrollKey, query.data !== undefined)
+
+  const items = useMemo(() => {
+    const seen = new Set<string>()
+    const out: Track[] = []
+    for (const page of query.data?.pages ?? []) {
+      for (const track of page.items) {
+        if (seen.has(track.id)) continue
+        seen.add(track.id)
+        out.push(track)
+      }
+    }
+    return out
+  }, [query.data])
+  const total = query.data?.pages[0]?.total ?? 0
 
   const submitSearch = (value: string) => {
-    update({ q: value.trim() || null, page: null })
+    update({ q: value.trim() || null })
   }
 
   const playAll = (shuffle: boolean) => {
     if (!items.length) return
-    usePlayer.getState().playQueue(items, 0)
-    if (shuffle && items.length > 1) usePlayer.getState().toggleShuffle()
+    usePlayer.getState().playQueue(items, 0, shuffle)
   }
 
   return (
@@ -72,7 +94,7 @@ export function SongsPage() {
         <div className="flex gap-2">
           <button type="button" className="btn-primary" disabled={!items.length} onClick={() => playAll(false)}>
             <Play size={16} fill="currentColor" />
-            播放本页
+            {query.hasNextPage ? '播放已加载' : '播放全部'}
           </button>
           <button type="button" className="btn-secondary" disabled={!items.length} onClick={() => playAll(true)}>
             <Shuffle size={16} />
@@ -95,7 +117,7 @@ export function SongsPage() {
             onChange={(e) => {
               const v = e.target.value
               setTerm(v)
-              if (!v.trim() && qParam) update({ q: null, page: null })
+              if (!v.trim() && qParam) update({ q: null })
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -116,7 +138,7 @@ export function SongsPage() {
               className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-mute hover:bg-ink-700 hover:text-cream"
               onClick={() => {
                 setTerm('')
-                update({ q: null, page: null })
+                update({ q: null })
               }}
               aria-label="清空筛选"
             >
@@ -130,7 +152,7 @@ export function SongsPage() {
             <button
               key={s.value}
               type="button"
-              onClick={() => update({ sort: s.value === 'title' ? null : s.value, page: null })}
+              onClick={() => update({ sort: s.value === 'title' ? null : s.value })}
               className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
                 (sort || 'title') === s.value ? 'bg-amber-500/20 text-amber-200' : 'text-sand/80 hover:bg-ink-800 hover:text-cream'
               }`}
@@ -156,7 +178,7 @@ export function SongsPage() {
                 className="btn-secondary"
                 onClick={() => {
                   setTerm('')
-                  update({ q: null, page: null })
+                  update({ q: null })
                 }}
               >
                 清空筛选
@@ -167,7 +189,15 @@ export function SongsPage() {
       ) : (
         <>
           <TrackTable tracks={items} showIndex showAlbum />
-          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={(p) => update({ page: p > 1 ? String(p) : null })} />
+          <InfiniteScrollFooter
+            hasMore={Boolean(query.hasNextPage)}
+            loading={query.isFetchingNextPage}
+            error={query.error}
+            loadedCount={items.length}
+            total={total}
+            onLoadMore={() => void query.fetchNextPage()}
+            onRetry={() => void query.fetchNextPage()}
+          />
         </>
       )}
     </div>

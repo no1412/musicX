@@ -58,6 +58,56 @@ func (s *Store) ListPlaylists(ctx context.Context, a Access, userID string, q st
 	return out, rows.Err()
 }
 
+// ListPlaylistsPage returns one page of the user's playlists together with the total count.
+func (s *Store) ListPlaylistsPage(ctx context.Context, a Access, userID, q string, page, pageSize int) ([]PlaylistSummary, int, error) {
+	page, size := normalizePage(page, pageSize)
+	if size > 200 {
+		size = 200
+	}
+	scope, scopeArgs := accessibleSQL(a, "t")
+	q = strings.TrimSpace(q)
+	countQuery := `SELECT COUNT(1) FROM playlists p WHERE p.user_id = ?`
+	countArgs := []any{userID}
+	if q != "" {
+		countQuery += ` AND p.name LIKE ? ESCAPE '\'`
+		countArgs = append(countArgs, likeContains(q))
+	}
+	var total int
+	if err := s.read.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `
+	SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
+		COUNT(t.id) AS track_count,
+		COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track
+	FROM playlists p
+	LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+	LEFT JOIN tracks t ON t.id = pt.track_id AND t.missing = 0 AND ` + scope + `
+	WHERE p.user_id = ?`
+	args := append([]any{}, scopeArgs...)
+	args = append(args, userID)
+	if q != "" {
+		query += ` AND p.name LIKE ? ESCAPE '\'`
+		args = append(args, likeContains(q))
+	}
+	query += ` GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`
+	args = append(args, size, (page-1)*size)
+	rows, err := s.read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]PlaylistSummary, 0)
+	for rows.Next() {
+		p, err := scanPlaylistSummary(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *p)
+	}
+	return out, total, rows.Err()
+}
+
 func (s *Store) playlistSummary(ctx context.Context, a Access, userID, id string) (*PlaylistSummary, error) {
 	rows, err := s.ListPlaylists(ctx, a, userID, "", 0)
 	if err != nil {

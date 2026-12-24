@@ -185,13 +185,31 @@ func TestEndToEnd(t *testing.T) {
 	e := setupE2E(t)
 	e.verifyLibraryAndScan(t)
 	e.verifyCatalogSearchAndLyrics(t)
+	e.verifyRandomTracksAndLocation(t)
 	e.verifyStreaming(t)
 	e.verifyTranscoding(t)
+	e.verifyTranscodeCache(t)
 	e.verifyIsolationAndGrants(t)
 	e.verifyFavoritesAndHistory(t)
 	e.verifyPlaylists(t)
 	e.verifyBackups(t)
 	e.verifyAdminMisc(t)
+}
+
+type trackRandomResponse struct {
+	Items    []store.Track `json:"items"`
+	Total    int           `json:"total"`
+	Page     int           `json:"page"`
+	PageSize int           `json:"page_size"`
+	Seed     int64         `json:"seed"`
+}
+
+type transcodeCacheResponse struct {
+	FileCount  int   `json:"file_count"`
+	SizeBytes  int64 `json:"size_bytes"`
+	MaxBytes   int64 `json:"max_bytes"`
+	MaxGB      int   `json:"max_gb"`
+	RetainDays int   `json:"retain_days"`
 }
 
 func (e *e2e) verifyLibraryAndScan(t *testing.T) {
@@ -788,6 +806,186 @@ func (e *e2e) verifyTranscoding(t *testing.T) {
 	e.transcode(t, c, wma.ID, "format=mp3&start=8")
 }
 
+func (e *e2e) verifyTranscodeCache(t *testing.T) {
+	t.Helper()
+	admin := e.admin
+	alice := e.alice
+	wma := e.all["转码测试曲"]
+
+	// Previous transcodes populated the disk cache; usage and defaults are reported to users.
+	stats := getJSON[transcodeCacheResponse](t, admin, "/settings/transcode-cache")
+	if stats.FileCount < 2 || stats.SizeBytes <= 0 || stats.MaxGB != 4 || stats.MaxBytes != 4<<30 || stats.RetainDays != 14 {
+		t.Fatalf("initial transcode cache stats = %+v", stats)
+	}
+	aliceStats := getJSON[transcodeCacheResponse](t, alice, "/settings/transcode-cache")
+	if aliceStats.FileCount != stats.FileCount || aliceStats.SizeBytes != stats.SizeBytes {
+		t.Fatalf("alice cache stats = %+v, admin = %+v", aliceStats, stats)
+	}
+
+	// First request misses and stores the entry; the second is served from disk byte-for-byte.
+	firstResp, firstBody := e.transcode(t, admin, wma.ID, "format=aac&bitrate=256&start=2")
+	if got := firstResp.Header.Get("X-Transcode-Cache"); got != "miss" {
+		t.Fatalf("first transcode X-Transcode-Cache = %q, want miss", got)
+	}
+	secondResp, secondBody := e.transcode(t, admin, wma.ID, "format=aac&bitrate=256&start=2")
+	if got := secondResp.Header.Get("X-Transcode-Cache"); got != "hit" {
+		t.Fatalf("second transcode X-Transcode-Cache = %q, want hit", got)
+	}
+	if !bytes.Equal(firstBody, secondBody) {
+		t.Fatalf("cached response differs from original (len %d vs %d)", len(firstBody), len(secondBody))
+	}
+	if cc := secondResp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("cached transcode Cache-Control = %q, want no-store", cc)
+	}
+	if cd := secondResp.Header.Get("Content-Disposition"); !strings.HasSuffix(cd, `.aac"`) {
+		t.Fatalf("cached transcode Content-Disposition = %q", cd)
+	}
+	after := getJSON[transcodeCacheResponse](t, admin, "/settings/transcode-cache")
+	if after.FileCount < stats.FileCount+1 {
+		t.Fatalf("cache file count did not grow: before=%d after=%d", stats.FileCount, after.FileCount)
+	}
+
+	// Cache settings are admin-only and validated.
+	alice.expectError(http.StatusForbidden, "forbidden", "PUT", "/admin/settings/transcode-cache", map[string]any{"max_gb": 1})
+	alice.expectError(http.StatusForbidden, "forbidden", "DELETE", "/admin/settings/transcode-cache", nil)
+	admin.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/admin/settings/transcode-cache", map[string]any{})
+	admin.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/admin/settings/transcode-cache", map[string]any{"max_gb": 2})
+	admin.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/admin/settings/transcode-cache", map[string]any{"retain_days": 10})
+	updated := decodeBody[transcodeCacheResponse](t, admin.mustStatus(http.StatusOK, "PUT", "/admin/settings/transcode-cache", map[string]any{
+		"max_gb": 8, "retain_days": 21,
+	}))
+	if updated.MaxGB != 8 || updated.MaxBytes != 8<<30 || updated.RetainDays != 21 {
+		t.Fatalf("updated transcode cache settings = %+v", updated)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if v, ok, err := e.env.store.GetSetting(ctx, "transcode_cache_max_bytes"); err != nil || !ok || v != "8589934592" {
+		t.Fatalf("persisted max bytes = %q ok=%v err=%v", v, ok, err)
+	}
+	if v, ok, err := e.env.store.GetSetting(ctx, "transcode_cache_retain_days"); err != nil || !ok || v != "21" {
+		t.Fatalf("persisted retain days = %q ok=%v err=%v", v, ok, err)
+	}
+	if maxBytes, retainDays := e.env.srv.transcodeCache.Settings(); maxBytes != 8<<30 || retainDays != 21 {
+		t.Fatalf("live cache settings = %d/%d", maxBytes, retainDays)
+	}
+
+	// Clearing deletes all entries but keeps the configured limits.
+	cleared := decodeBody[transcodeCacheResponse](t, admin.mustStatus(http.StatusOK, "DELETE", "/admin/settings/transcode-cache", nil))
+	if cleared.FileCount != 0 || cleared.SizeBytes != 0 || cleared.MaxGB != 8 || cleared.RetainDays != 21 {
+		t.Fatalf("cleared transcode cache = %+v", cleared)
+	}
+	postClear := getJSON[transcodeCacheResponse](t, admin, "/settings/transcode-cache")
+	if postClear.FileCount != 0 || postClear.SizeBytes != 0 {
+		t.Fatalf("transcode cache after clear = %+v", postClear)
+	}
+}
+
+func (e *e2e) verifyRandomTracksAndLocation(t *testing.T) {
+	t.Helper()
+	admin := e.admin
+	alice := e.alice
+	bob := e.bob
+	dawn := e.all["晨光"]
+	secret := e.secret
+
+	// Track detail includes display-only location info and never leaks the raw server root.
+	resp, rawBody := admin.raw("GET", "/tracks/"+dawn.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("track detail status = %d", resp.StatusCode)
+	}
+	if bytes.Contains(rawBody, []byte(e.mainDir)) {
+		t.Fatalf("track detail leaked root path: %s", rawBody)
+	}
+	detail := decodeBody[store.Track](t, rawBody)
+	if detail.LibraryName != e.libMain.Name || detail.RelPath != "Artist A/Album A/01 - Dawn.mp3" {
+		t.Fatalf("track detail location = %q / %q", detail.LibraryName, detail.RelPath)
+	}
+	secretDetail := getJSON[store.Track](t, admin, "/tracks/"+secret.ID)
+	if secretDetail.LibraryName != e.libPriv.Name || secretDetail.RelPath != "Private/01 - secret.mp3" {
+		t.Fatalf("secret location = %q / %q", secretDetail.LibraryName, secretDetail.RelPath)
+	}
+	aliceDetail := getJSON[store.Track](t, alice, "/tracks/"+dawn.ID)
+	if aliceDetail.LibraryName != e.libMain.Name || aliceDetail.RelPath != "Artist A/Album A/01 - Dawn.mp3" {
+		t.Fatalf("alice track detail location = %q / %q", aliceDetail.LibraryName, aliceDetail.RelPath)
+	}
+	alice.expectError(http.StatusNotFound, "not_found", "GET", "/tracks/"+secret.ID, nil)
+
+	// Random ordering covers all accessible tracks, is stable across pages for one seed, and varies by seed.
+	first := getJSON[trackRandomResponse](t, admin, "/tracks/random?seed=12345&page=1&page_size=3")
+	if first.Total != 7 || first.Page != 1 || first.PageSize != 3 || first.Seed != 12345 || len(first.Items) != 3 {
+		t.Fatalf("random page 1 = %+v", first)
+	}
+	second := getJSON[trackRandomResponse](t, admin, "/tracks/random?seed=12345&page=2&page_size=3")
+	third := getJSON[trackRandomResponse](t, admin, "/tracks/random?seed=12345&page=3&page_size=3")
+	seen := map[string]bool{}
+	var orderedIDs []string
+	for _, page := range []trackRandomResponse{first, second, third} {
+		if page.Total != 7 || page.Seed != 12345 {
+			t.Fatalf("random page metadata = %+v", page)
+		}
+		for _, tr := range page.Items {
+			if seen[tr.ID] {
+				t.Fatalf("random paging returned duplicate track %s", tr.ID)
+			}
+			seen[tr.ID] = true
+			orderedIDs = append(orderedIDs, tr.ID)
+		}
+	}
+	if len(orderedIDs) != 7 || len(second.Items) != 3 || len(third.Items) != 1 {
+		t.Fatalf("random paging sizes: first=%d second=%d third=%d totalUnique=%d", len(first.Items), len(second.Items), len(third.Items), len(orderedIDs))
+	}
+	otherSeed := getJSON[trackRandomResponse](t, admin, "/tracks/random?seed=98765&page=1&page_size=7")
+	if otherSeed.Total != 7 || len(otherSeed.Items) != 7 || otherSeed.Seed != 98765 {
+		t.Fatalf("random other seed = %+v", otherSeed)
+	}
+	sameOrder := true
+	for i := range otherSeed.Items {
+		if otherSeed.Items[i].ID != orderedIDs[i] {
+			sameOrder = false
+			break
+		}
+	}
+	if sameOrder {
+		t.Fatal("different seeds produced the same order")
+	}
+
+	// Excluding the previous first track keeps the same ordering minus that track and lowers the total.
+	excludedID := orderedIDs[0]
+	avoid := getJSON[trackRandomResponse](t, admin, "/tracks/random?seed=12345&page=1&page_size=20&exclude="+excludedID)
+	if avoid.Total != 6 || len(avoid.Items) != 6 {
+		t.Fatalf("excluded random = total %d len %d, want 6/6", avoid.Total, len(avoid.Items))
+	}
+	for i, tr := range avoid.Items {
+		if tr.ID == excludedID {
+			t.Fatalf("excluded track %s still returned", excludedID)
+		}
+		if tr.ID != orderedIDs[i+1] {
+			t.Fatalf("excluded ordering changed at %d: got %s want %s", i, tr.ID, orderedIDs[i+1])
+		}
+	}
+
+	// Regular users only receive tracks from libraries they can access.
+	aliceRandom := getJSON[trackRandomResponse](t, alice, "/tracks/random?seed=555&page_size=50")
+	if aliceRandom.Total != 6 || len(aliceRandom.Items) != 6 || aliceRandom.Seed != 555 {
+		t.Fatalf("alice random = total %d len %d", aliceRandom.Total, len(aliceRandom.Items))
+	}
+	for _, tr := range aliceRandom.Items {
+		if tr.ID == secret.ID || tr.LibraryID == e.libPriv.ID {
+			t.Fatalf("alice random leaked private track %+v", tr)
+		}
+	}
+	bobRandom := getJSON[trackRandomResponse](t, bob, "/tracks/random?page_size=10")
+	if bobRandom.Total != 0 || len(bobRandom.Items) != 0 || bobRandom.Seed <= 0 {
+		t.Fatalf("bob random = %+v, want empty with generated seed", bobRandom)
+	}
+	// Without an explicit seed the server generates a positive one each time.
+	gen1 := getJSON[trackRandomResponse](t, alice, "/tracks/random?page_size=1")
+	gen2 := getJSON[trackRandomResponse](t, alice, "/tracks/random?page_size=1")
+	if gen1.Seed <= 0 || gen2.Seed <= 0 || len(gen1.Items) != 1 || len(gen2.Items) != 1 {
+		t.Fatalf("generated random seeds invalid: %+v / %+v", gen1, gen2)
+	}
+}
+
 func (e *e2e) verifyIsolationAndGrants(t *testing.T) {
 	t.Helper()
 	alice := e.alice
@@ -1254,6 +1452,19 @@ func (e *e2e) verifyPlaylists(t *testing.T) {
 	searched := getJSON[apiList[store.PlaylistSummary]](t, alice, "/playlists?q=Road")
 	if len(searched.Items) != 1 || searched.Items[0].ID != p2.ID {
 		t.Fatalf("playlists?q=Road = %+v", searched.Items)
+	}
+	// Playlist listing supports additive pagination for infinite scroll.
+	page1 := getJSON[apiPage[store.PlaylistSummary]](t, alice, "/playlists?page=1&page_size=1")
+	page2 := getJSON[apiPage[store.PlaylistSummary]](t, alice, "/playlists?page=2&page_size=1")
+	if page1.Total != 2 || page1.Page != 1 || page1.PageSize != 1 || len(page1.Items) != 1 {
+		t.Fatalf("playlists page 1 = %+v", page1)
+	}
+	if page2.Total != 2 || page2.Page != 2 || len(page2.Items) != 1 || page2.Items[0].ID == page1.Items[0].ID {
+		t.Fatalf("playlists page 2 = %+v (page1=%+v)", page2, page1)
+	}
+	searchedPage := getJSON[apiPage[store.PlaylistSummary]](t, alice, "/playlists?q=Road&page=1&page_size=50")
+	if searchedPage.Total != 1 || len(searchedPage.Items) != 1 || searchedPage.Items[0].ID != p2.ID {
+		t.Fatalf("playlists searched page = %+v", searchedPage)
 	}
 
 	// Home reflects playlist counts for the owner only.

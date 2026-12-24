@@ -1,24 +1,26 @@
-import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { Mic, Search, X } from 'lucide-react'
 import { errorMessage, get, qs } from '../lib/api'
 import type { ArtistSummary, Paged } from '../lib/types'
 import { useDebounced } from '../hooks/useDebounced'
+import { useScrollRestoration } from '../hooks/useScroll'
 import { ArtistGrid } from '../components/cards'
-import { EmptyState, ErrorState, PageLoader, Pagination } from '../components/ui'
+import { InfiniteScrollFooter } from '../components/InfiniteScroll'
+import { EmptyState, ErrorState, PageLoader } from '../components/ui'
 
 const PAGE_SIZE = 24
 
 export function ArtistsPage() {
   const [params, setParams] = useSearchParams()
-  const page = Math.max(1, parseInt(params.get('page') ?? '1', 10) || 1)
+  const location = useLocation()
   const qParam = params.get('q') ?? ''
   const [term, setTerm] = useState(qParam)
   const debounced = useDebounced(term.trim(), 300)
 
-  useEffect(() => {
-    const v = debounced.trim()
+  const setQuery = (value: string) => {
+    const v = value.trim()
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -31,32 +33,44 @@ export function ArtistsPage() {
       },
       { replace: true },
     )
+  }
+
+  useEffect(() => {
+    setQuery(debounced)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced, setParams])
 
   useEffect(() => {
     setTerm(qParam)
   }, [qParam])
 
-  const query = useQuery({
-    queryKey: ['artists', { page, q: qParam }],
-    queryFn: () => get<Paged<ArtistSummary>>(`/artists${qs({ page, page_size: PAGE_SIZE, q: qParam })}`),
-    placeholderData: (prev) => prev,
+  const query = useInfiniteQuery({
+    queryKey: ['artists', { q: qParam }],
+    queryFn: ({ pageParam }) =>
+      get<Paged<ArtistSummary>>(`/artists${qs({ page: pageParam, page_size: PAGE_SIZE, q: qParam })}`),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0)
+      if (lastPage.items.length === 0 || loaded >= lastPage.total) return undefined
+      return allPages.length + 1
+    },
   })
 
-  const items = query.data?.items ?? []
-  const total = query.data?.total ?? 0
+  useScrollRestoration(location.pathname + location.search, query.data !== undefined)
 
-  const goPage = (p: number) => {
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (p > 1) next.set('page', String(p))
-        else next.delete('page')
-        return next
-      },
-      { replace: true },
-    )
-  }
+  const items = useMemo(() => {
+    const seen = new Set<string>()
+    const out: ArtistSummary[] = []
+    for (const page of query.data?.pages ?? []) {
+      for (const artist of page.items) {
+        if (seen.has(artist.id)) continue
+        seen.add(artist.id)
+        out.push(artist)
+      }
+    }
+    return out
+  }, [query.data])
+  const total = query.data?.pages[0]?.total ?? 0
 
   return (
     <div>
@@ -69,17 +83,7 @@ export function ArtistsPage() {
           className="relative w-full sm:w-72"
           onSubmit={(e) => {
             e.preventDefault()
-            const v = term.trim()
-            setParams(
-              (prev) => {
-                const next = new URLSearchParams(prev)
-                if (v) next.set('q', v)
-                else next.delete('q')
-                next.delete('page')
-                return next
-              },
-              { replace: true },
-            )
+            setQuery(term)
           }}
         >
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
@@ -90,15 +94,7 @@ export function ArtistsPage() {
               className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-mute hover:bg-ink-700 hover:text-cream"
               onClick={() => {
                 setTerm('')
-                setParams(
-                  (prev) => {
-                    const next = new URLSearchParams(prev)
-                    next.delete('q')
-                    next.delete('page')
-                    return next
-                  },
-                  { replace: true },
-                )
+                setQuery('')
               }}
               aria-label="清空搜索"
             >
@@ -121,7 +117,15 @@ export function ArtistsPage() {
       ) : (
         <>
           <ArtistGrid artists={items} />
-          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={goPage} />
+          <InfiniteScrollFooter
+            hasMore={Boolean(query.hasNextPage)}
+            loading={query.isFetchingNextPage}
+            error={query.error}
+            loadedCount={items.length}
+            total={total}
+            onLoadMore={() => void query.fetchNextPage()}
+            onRetry={() => void query.fetchNextPage()}
+          />
         </>
       )}
     </div>

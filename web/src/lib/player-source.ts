@@ -32,12 +32,15 @@ export function buildStreamUrl(trackId: string): string {
   return `/api/v1/tracks/${encodeURIComponent(trackId)}/stream`
 }
 
-/** URL for the FFmpeg-backed endpoint; start is in seconds and lets users seek inside a transcoded stream. */
-export function buildTranscodeUrl(trackId: string, startSec: number, bitrateKbps = 192, format: 'mp3' | 'aac' = 'mp3'): string {
+/**
+ * URL for the FFmpeg-backed endpoint; start is in seconds and lets users seek inside a transcoded stream.
+ * bitrateKbps = 0 means "original": the server follows the source track's own bitrate.
+ */
+export function buildTranscodeUrl(trackId: string, startSec: number, bitrateKbps = 0, format: 'mp3' | 'aac' = 'mp3'): string {
   const start = Math.max(0, Math.floor(startSec * 1000) / 1000)
   const params = new URLSearchParams({
     format,
-    bitrate: String(bitrateKbps),
+    bitrate: bitrateKbps > 0 ? String(bitrateKbps) : 'original',
     start: start > 0 ? String(start) : '0',
   })
   return `/api/v1/tracks/${encodeURIComponent(trackId)}/transcode?${params.toString()}`
@@ -57,7 +60,7 @@ export function resolveSource(
   options: { startSec?: number; bitrate?: number; forceTranscode?: boolean } = {},
 ): ResolvedSource {
   const startSec = Math.max(0, options.startSec ?? 0)
-  const bitrate = options.bitrate ?? 192
+  const bitrate = options.bitrate ?? 0
   if (!options.forceTranscode && canPlayNative(track.format, canPlayType)) {
     return { mode: 'native', url: buildStreamUrl(track.id), offset: 0 }
   }

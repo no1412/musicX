@@ -4,6 +4,7 @@ import { ChevronLeft, Disc3, Play, Shuffle } from 'lucide-react'
 import { errorMessage, get } from '../lib/api'
 import { formatDuration } from '../lib/format'
 import type { AlbumDetail } from '../lib/types'
+import { useBack, useScrollToTop } from '../hooks/useScroll'
 import { usePlayAlbum } from '../hooks/usePlay'
 import { TrackTable } from '../components/TrackTable'
 import { Cover, EmptyState, ErrorState, PageLoader } from '../components/ui'
@@ -11,6 +12,8 @@ import { Cover, EmptyState, ErrorState, PageLoader } from '../components/ui'
 export function AlbumDetailPage() {
   const { id = '' } = useParams()
   const playAlbum = usePlayAlbum()
+  const back = useBack('/albums')
+  useScrollToTop()
 
   const query = useQuery({
     queryKey: ['album', id],
@@ -22,7 +25,7 @@ export function AlbumDetailPage() {
   if (query.isError) {
     return (
       <div>
-        <BackLink />
+        <BackLink onBack={back} />
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       </div>
     )
@@ -31,7 +34,7 @@ export function AlbumDetailPage() {
   if (!data) {
     return (
       <div>
-        <BackLink />
+        <BackLink onBack={back} />
         <EmptyState icon={<Disc3 size={32} />} title="专辑不存在" description="这张专辑可能已被移除，或你无权访问它所在的媒体库。" />
       </div>
     )
@@ -45,7 +48,7 @@ export function AlbumDetailPage() {
 
   return (
     <div>
-      <BackLink />
+      <BackLink onBack={back} />
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-amber-500/15 blur-3xl" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-7">
@@ -96,11 +99,15 @@ export function AlbumDetailPage() {
   )
 }
 
-function BackLink() {
+function BackLink({ onBack }: { onBack: () => void }) {
   return (
-    <Link to="/albums" className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300">
+    <button
+      type="button"
+      onClick={onBack}
+      className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300"
+    >
       <ChevronLeft size={16} />
       返回专辑
-    </Link>
+    </button>
   )
 }

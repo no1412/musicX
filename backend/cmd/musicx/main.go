@@ -140,6 +140,21 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	}()
 
+	// Periodically enforce the transcode cache size cap and retention window.
+	srv.CleanupTranscodeCache()
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-cleanupStop:
+				return
+			case <-ticker.C:
+				srv.CleanupTranscodeCache()
+			}
+		}
+	}()
+
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("MusicX listening", "addr", cfg.Addr, "data_dir", cfg.DataDir, "web_dir", cfg.WebDir, "version", server.Version)

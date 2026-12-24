@@ -3,7 +3,7 @@ import { formatTime } from '../lib/format'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
 import { ArtistLinks } from './ArtistLinks'
-import { Cover } from './ui'
+import { Cover, Spinner } from './ui'
 
 export function QueuePanel() {
   const open = useUI((s) => s.queueOpen)
@@ -11,6 +11,8 @@ export function QueuePanel() {
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
   const playing = usePlayer((s) => s.playing)
+  const lazyTotal = usePlayer((s) => s.lazyTotal)
+  const lazyLoading = usePlayer((s) => s.lazyLoading)
 
   if (!open) return null
 
@@ -20,7 +22,10 @@ export function QueuePanel() {
         <div className="flex items-center gap-2 text-sm font-semibold text-cream">
           <ListMusic size={17} className="text-amber-400" />
           播放队列
-          <span className="text-xs font-normal text-mute">{queue.length} 首</span>
+          <span className="text-xs font-normal text-mute">
+            {queue.length}
+            {lazyTotal !== null && lazyTotal > queue.length ? ` / ${lazyTotal}` : ''} 首
+          </span>
         </div>
         <div className="flex items-center gap-1">
           {queue.length > 0 ? (
@@ -92,6 +97,16 @@ export function QueuePanel() {
                 </div>
               )
             })}
+            {lazyTotal !== null ? (
+              <div className="flex items-center justify-center gap-2 px-3 py-5 text-center text-xs leading-relaxed text-mute">
+                {lazyLoading ? <Spinner className="h-4 w-4 flex-none text-amber-400" /> : null}
+                <span>
+                  {queue.length < lazyTotal
+                    ? '随机播放全部歌曲，队列会在播放时自动加载更多'
+                    : '已加载全部随机歌曲'}
+                </span>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

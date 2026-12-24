@@ -111,7 +111,9 @@ export function PlayerBar() {
                 {current.title}
               </Link>
               {sourceMode === 'transcode' ? (
-                <span className="chip hidden flex-none bg-amber-500/15 text-[10px] text-amber-300 sm:inline-flex">转码 {bitrate}k</span>
+                <span className="chip hidden flex-none bg-amber-500/15 text-[10px] text-amber-300 sm:inline-flex">
+                  转码 {bitrate === 0 ? '原始' : `${bitrate}k`}
+                </span>
               ) : null}
             </div>
             <ArtistLinks track={current} className="mt-0.5 block truncate text-xs text-mute" />
@@ -182,6 +184,21 @@ export function PlayerBar() {
 
         {/* Extras */}
         <div className="flex flex-none items-center justify-end gap-0.5 md:w-64 md:gap-1 lg:w-72">
+          <label className="hidden items-center sm:flex" title="转码码率（仅对需要服务器转码的格式生效）">
+            <span className="sr-only">转码码率</span>
+            <select
+              value={bitrate}
+              onChange={(e) => usePlayer.getState().setBitrate(Number(e.target.value))}
+              aria-label="转码码率"
+              className="h-8 cursor-pointer rounded-full border border-ink-700 bg-ink-900/70 px-2.5 text-xs font-medium text-sand outline-none transition hover:border-ink-500 hover:text-cream focus:border-amber-500/70"
+            >
+              <option value={0}>原始</option>
+              <option value={128}>128k</option>
+              <option value={192}>192k</option>
+              <option value={256}>256k</option>
+              <option value={320}>320k</option>
+            </select>
+          </label>
           <button
             type="button"
             className={`icon-btn ${lyricsOpen ? '!bg-ink-700 !text-amber-300' : ''}`}

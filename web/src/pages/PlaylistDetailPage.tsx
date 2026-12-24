@@ -6,6 +6,7 @@ import { del, errorMessage, get, patch } from '../lib/api'
 import { formatDuration } from '../lib/format'
 import { invalidatePlaylists } from '../lib/invalidate'
 import type { Playlist } from '../lib/types'
+import { useBack, useScrollToTop } from '../hooks/useScroll'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
 import { TrackTable } from '../components/TrackTable'
@@ -50,18 +51,25 @@ export function PlaylistDetailPage() {
     onError: (err) => toast(errorMessage(err), 'error'),
   })
 
-  const back = (
-    <Link to="/playlists" className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300">
+  const back = useBack('/playlists')
+  useScrollToTop()
+
+  const backLink = (
+    <button
+      type="button"
+      onClick={back}
+      className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300"
+    >
       <ChevronLeft size={16} />
       返回歌单
-    </Link>
+    </button>
   )
 
   if (query.isLoading) return <PageLoader />
   if (query.isError) {
     return (
       <div>
-        {back}
+        {backLink}
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       </div>
     )
@@ -70,7 +78,7 @@ export function PlaylistDetailPage() {
   if (!playlist) {
     return (
       <div>
-        {back}
+        {backLink}
         <EmptyState icon={<ListMusic size={32} />} title="歌单不存在" description="这个歌单可能已被删除，或属于其他账号。" />
       </div>
     )
@@ -81,8 +89,7 @@ export function PlaylistDetailPage() {
 
   const playAll = (shuffle: boolean) => {
     if (!tracks.length) return
-    usePlayer.getState().playQueue(tracks, 0)
-    if (shuffle && tracks.length > 1) usePlayer.getState().toggleShuffle()
+    usePlayer.getState().playQueue(tracks, 0, shuffle)
   }
 
   const openEdit = () => {
@@ -103,7 +110,7 @@ export function PlaylistDetailPage() {
 
   return (
     <div>
-      {back}
+      {backLink}
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-orange-500/15 blur-3xl" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-7">

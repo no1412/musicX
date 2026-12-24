@@ -21,16 +21,17 @@ const Version = "0.1.0"
 
 // Server wires HTTP handlers, media services and the progress buffer together.
 type Server struct {
-	cfg      config.Config
-	store    *store.Store
-	scanner  *media.Scanner
-	covers   *media.Covers
-	limiter  *media.TranscodeLimiter
-	progress *ProgressBuffer
-	log      *slog.Logger
-	webDir   string
-	login    *loginLimiter
-	version  string
+	cfg            config.Config
+	store          *store.Store
+	scanner        *media.Scanner
+	covers         *media.Covers
+	limiter        *media.TranscodeLimiter
+	transcodeCache *media.TranscodeCache
+	progress       *ProgressBuffer
+	log            *slog.Logger
+	webDir         string
+	login          *loginLimiter
+	version        string
 }
 
 func New(cfg config.Config, st *store.Store, scanner *media.Scanner, covers *media.Covers, limiter *media.TranscodeLimiter, log *slog.Logger) *Server {
@@ -38,18 +39,22 @@ func New(cfg config.Config, st *store.Store, scanner *media.Scanner, covers *med
 	if err != nil {
 		webDir = cfg.WebDir
 	}
-	return &Server{
-		cfg:      cfg,
-		store:    st,
-		scanner:  scanner,
-		covers:   covers,
-		limiter:  limiter,
-		progress: NewProgressBuffer(st, log),
-		log:      log,
-		webDir:   webDir,
-		login:    newLoginLimiter(),
-		version:  Version,
+	cache := media.NewTranscodeCache(filepath.Join(cfg.DataDir, "transcode-cache"))
+	srv := &Server{
+		cfg:            cfg,
+		store:          st,
+		scanner:        scanner,
+		covers:         covers,
+		limiter:        limiter,
+		transcodeCache: cache,
+		progress:       NewProgressBuffer(st, log),
+		log:            log,
+		webDir:         webDir,
+		login:          newLoginLimiter(),
+		version:        Version,
 	}
+	srv.loadTranscodeCacheSettings()
+	return srv
 }
 
 func (s *Server) Close() {
@@ -83,7 +88,9 @@ func (s *Server) Handler() http.Handler {
 
 			p.Get("/home", s.handleHome)
 			p.Get("/libraries", s.handleMyLibraries)
+			p.Get("/settings/transcode-cache", s.handleGetTranscodeCache)
 
+			p.Get("/tracks/random", s.handleRandomTracks)
 			p.Get("/tracks", s.handleListTracks)
 			p.Get("/tracks/{id}", s.handleGetTrack)
 			p.Put("/tracks/{id}/favorite", s.handleFavorite)
@@ -134,6 +141,8 @@ func (s *Server) Handler() http.Handler {
 				adm.Patch("/users/{id}", s.handleAdminUpdateUser)
 				adm.Post("/backups", s.handleAdminCreateBackup)
 				adm.Get("/backups", s.handleAdminListBackups)
+				adm.Put("/settings/transcode-cache", s.handleUpdateTranscodeCache)
+				adm.Delete("/settings/transcode-cache", s.handleClearTranscodeCache)
 			})
 		})
 	})

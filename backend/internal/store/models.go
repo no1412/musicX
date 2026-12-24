@@ -56,6 +56,9 @@ type Track struct {
 	ProgressMS    int64    `json:"progress_ms"`
 	CreatedAt     int64    `json:"created_at"`
 	UpdatedAt     int64    `json:"updated_at"`
+	// Display-only location populated by the track detail endpoint.
+	LibraryName string `json:"library_name,omitempty"`
+	RelPath     string `json:"rel_path,omitempty"`
 	// Fields used for cover extraction and lyrics; not serialized directly.
 	FilePath  string `json:"-"`
 	CoverPath string `json:"-"`

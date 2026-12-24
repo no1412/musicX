@@ -16,8 +16,7 @@ export function usePlayAlbum() {
           return
         }
         const player = usePlayer.getState()
-        player.playQueue(detail.tracks, 0)
-        if (shuffle) usePlayer.getState().toggleShuffle()
+        player.playQueue(detail.tracks, 0, shuffle)
       } catch (err) {
         toast(errorMessage(err), 'error')
       }
@@ -38,8 +37,7 @@ export function usePlayArtist() {
           return
         }
         const player = usePlayer.getState()
-        player.playQueue(detail.tracks, 0)
-        if (shuffle) usePlayer.getState().toggleShuffle()
+        player.playQueue(detail.tracks, 0, shuffle)
       } catch (err) {
         toast(errorMessage(err), 'error')
       }

@@ -9,12 +9,13 @@ import (
 
 func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
-	items, err := s.store.ListPlaylists(r.Context(), accessFromUser(u), u.ID, r.URL.Query().Get("q"), 0)
+	page, size := normalizePaging(r)
+	items, total, err := s.store.ListPlaylistsPage(r.Context(), accessFromUser(u), u.ID, r.URL.Query().Get("q"), page, size)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, pageResponse(items, total, page, size))
 }
 
 type playlistRequest struct {

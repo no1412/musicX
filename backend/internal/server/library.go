@@ -1,10 +1,13 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -116,7 +119,88 @@ func (s *Server) handleGetTrack(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err)
 		return
 	}
+	if name, rel, err := s.store.TrackLocation(r.Context(), t.LibraryID, t.FilePath); err != nil {
+		s.log.Warn("resolve track location failed", "track", t.ID, "error", err)
+	} else {
+		t.LibraryName = name
+		t.RelPath = rel
+	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// randomTrackSeed picks a fresh shuffle seed for each request unless the client supplies one.
+func randomTrackSeed() int64 {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		if v := int64(binary.LittleEndian.Uint64(b[:])) & 0x7fffffff; v > 0 {
+			return v
+		}
+	}
+	v := time.Now().UnixNano() % 2147483646
+	if v <= 0 {
+		v += 2147483646
+	}
+	return v
+}
+
+func parseExcludeIDs(values []string) []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for _, raw := range values {
+		for _, part := range strings.Split(raw, ",") {
+			id := strings.TrimSpace(part)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, id)
+			if len(out) >= 100 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// handleRandomTracks returns a seed-stable shuffled page of every accessible track so the
+// home shuffle action can start immediately and lazily extend its queue as playback advances.
+func (s *Server) handleRandomTracks(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	a := accessFromUser(u)
+	q := r.URL.Query()
+	var seed int64
+	if raw := strings.TrimSpace(q.Get("seed")); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			seed = v
+		}
+	}
+	if seed <= 0 {
+		seed = randomTrackSeed()
+	}
+	page, size := normalizePaging(r)
+	if v := queryInt(r, "limit", 0); v > 0 && !q.Has("page_size") {
+		size = v
+		if size > 200 {
+			size = 200
+		}
+	}
+	ctx, cancel := contextWithTimeout(r, 8*time.Second)
+	defer cancel()
+	items, total, err := s.store.ListRandomTracks(ctx, a, seed, page, size, parseExcludeIDs(q["exclude"]))
+	if err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":     items,
+		"total":     total,
+		"page":      page,
+		"page_size": size,
+		"seed":      seed,
+	})
 }
 
 func (s *Server) handleFavorite(w http.ResponseWriter, r *http.Request) {

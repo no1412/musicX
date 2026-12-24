@@ -12,6 +12,7 @@
         try {
           var t = localStorage.getItem('musicx:theme')
           if (t === 'warm' || t === 'ocean' || t === 'forest' || t === 'dusk' || t === 'light') {
+            if (t !== 'warm' && t !== 'light') t = 'warm'
             document.documentElement.dataset.theme = t
             document.documentElement.style.colorScheme = t === 'light' ? 'light' : 'dark'
           }

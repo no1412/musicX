@@ -1,16 +1,21 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ListMusic, Plus } from 'lucide-react'
-import { errorMessage, get, post } from '../lib/api'
-import type { PlaylistSummary } from '../lib/types'
+import { errorMessage, get, post, qs } from '../lib/api'
+import type { Paged, PlaylistSummary } from '../lib/types'
 import { invalidatePlaylists } from '../lib/invalidate'
+import { useScrollRestoration } from '../hooks/useScroll'
 import { useUI } from '../stores/ui'
 import { PlaylistGrid } from '../components/cards'
+import { InfiniteScrollFooter } from '../components/InfiniteScroll'
 import { EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../components/ui'
+
+const PAGE_SIZE = 24
 
 export function PlaylistsPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const qc = useQueryClient()
   const toast = useUI((s) => s.toast)
   const [open, setOpen] = useState(false)
@@ -18,10 +23,18 @@ export function PlaylistsPage() {
   const [description, setDescription] = useState('')
   const [error, setError] = useState('')
 
-  const query = useQuery({
-    queryKey: ['playlists'],
-    queryFn: () => get<{ items: PlaylistSummary[] }>('/playlists'),
+  const query = useInfiniteQuery({
+    queryKey: ['playlists', 'infinite'],
+    queryFn: ({ pageParam }) => get<Paged<PlaylistSummary>>(`/playlists${qs({ page: pageParam, page_size: PAGE_SIZE })}`),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0)
+      if (lastPage.items.length === 0 || loaded >= lastPage.total) return undefined
+      return allPages.length + 1
+    },
   })
+
+  useScrollRestoration(location.pathname + location.search, query.data !== undefined)
 
   const create = useMutation({
     mutationFn: () => post<PlaylistSummary>('/playlists', { name: name.trim(), description: description.trim() }),
@@ -36,7 +49,19 @@ export function PlaylistsPage() {
     onError: (err) => setError(errorMessage(err)),
   })
 
-  const items = query.data?.items ?? []
+  const items = useMemo(() => {
+    const seen = new Set<string>()
+    const out: PlaylistSummary[] = []
+    for (const page of query.data?.pages ?? []) {
+      for (const playlist of page.items) {
+        if (seen.has(playlist.id)) continue
+        seen.add(playlist.id)
+        out.push(playlist)
+      }
+    }
+    return out
+  }, [query.data])
+  const total = query.data?.pages[0]?.total ?? 0
 
   const openModal = () => {
     setName('')
@@ -59,7 +84,7 @@ export function PlaylistsPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">歌单</h1>
-          <p className="mt-1 text-sm text-mute">歌单仅自己可见，每个账号都有独立的歌单与收藏</p>
+          <p className="mt-1 text-sm text-mute">共 {total} 个歌单 · 歌单仅自己可见，每个账号都有独立的歌单与收藏</p>
         </div>
         <button type="button" className="btn-primary" onClick={openModal}>
           <Plus size={16} />
@@ -84,7 +109,18 @@ export function PlaylistsPage() {
           }
         />
       ) : (
-        <PlaylistGrid playlists={items} />
+        <>
+          <PlaylistGrid playlists={items} />
+          <InfiniteScrollFooter
+            hasMore={Boolean(query.hasNextPage)}
+            loading={query.isFetchingNextPage}
+            error={query.error}
+            loadedCount={items.length}
+            total={total}
+            onLoadMore={() => void query.fetchNextPage()}
+            onRetry={() => void query.fetchNextPage()}
+          />
+        </>
       )}
 
       <Modal

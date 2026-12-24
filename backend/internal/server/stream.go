@@ -116,8 +116,71 @@ func (b *limitedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
+// resolveTranscodeBitrate picks the effective encoder bitrate. An explicit value wins;
+// when the caller asks for "original" (0), the source track's probed bitrate is snapped to
+// the nearest standard encoder bitrate, capped at 320k. Unknown source bitrate returns 0,
+// which lets FFmpeg use its default.
+func resolveTranscodeBitrate(requested, source int) int {
+	if requested > 0 {
+		return requested
+	}
+	if source <= 0 {
+		return 0
+	}
+	standard := [...]int{64, 96, 128, 160, 192, 224, 256, 320}
+	if source >= 320 {
+		return 320
+	}
+	if source <= 64 {
+		return 64
+	}
+	best := standard[0]
+	bestDiff := source - best
+	for _, c := range standard[1:] {
+		d := source - c
+		if d < 0 {
+			d = -d
+		}
+		if d < bestDiff {
+			best = c
+			bestDiff = d
+		}
+	}
+	return best
+}
+
+func writeTranscodeHeaders(w http.ResponseWriter, trackID, format, contentType, cacheState string) {
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	h.Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", url.QueryEscape(trackID)+"."+format))
+	if cacheState != "" {
+		h.Set("X-Transcode-Cache", cacheState)
+	}
+}
+
+// serveCachedTranscode serves a completed cache entry when present. The caller still holds
+// a limiter slot so concurrency behaviour is identical to a freshly transcoded stream.
+func (s *Server) serveCachedTranscode(w http.ResponseWriter, r *http.Request, trackID, format, contentType, cachePath string) bool {
+	f, err := os.Open(cachePath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return false
+	}
+	s.transcodeCache.Touch(cachePath)
+	writeTranscodeHeaders(w, trackID, format, contentType, "hit")
+	http.ServeContent(w, r, trackID+"."+format, st.ModTime(), f)
+	return true
+}
+
 // handleTranscode pipes an FFmpeg-transcoded MP3/AAC stream for formats the browser cannot play natively.
-// Query: format=mp3|aac, bitrate=128|192|256|320, start=<seconds>.
+// Query: format=mp3|aac, bitrate=original|128|192|256|320, start=<seconds>.
+// Completed streams are cached on disk and reused until evicted by size or age limits.
 func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	t, err := s.store.GetTrack(r.Context(), accessFromUser(u), u.ID, urlParam(r, "id"))
@@ -162,6 +225,23 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
+	effectiveBitrate := resolveTranscodeBitrate(bitrate, t.Bitrate)
+	startMS := int64(start*1000 + 0.5)
+	contentType := "audio/mpeg"
+	if format == "aac" {
+		contentType = "audio/aac"
+	}
+
+	var cachePath string
+	if s.transcodeCache != nil {
+		// Including mtime and size invalidates entries when the underlying file is replaced.
+		cacheTrack := fmt.Sprintf("%s:%d:%d", t.ID, t.FileMtime, t.FileSize)
+		cachePath = s.transcodeCache.Path(cacheTrack, format, effectiveBitrate, startMS)
+		if s.serveCachedTranscode(w, r, t.ID, format, contentType, cachePath) {
+			return
+		}
+	}
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
@@ -170,15 +250,82 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 3, 64))
 	}
 	args = append(args, "-i", t.FilePath, "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1")
-	var contentType string
 	if format == "mp3" {
-		args = append(args, "-c:a", "libmp3lame", "-b:a", fmt.Sprintf("%dk", bitrate), "-f", "mp3")
-		contentType = "audio/mpeg"
+		args = append(args, "-c:a", "libmp3lame")
+		if effectiveBitrate > 0 {
+			args = append(args, "-b:a", fmt.Sprintf("%dk", effectiveBitrate))
+		}
+		args = append(args, "-f", "mp3")
 	} else {
-		args = append(args, "-c:a", "aac", "-b:a", fmt.Sprintf("%dk", bitrate), "-f", "adts")
-		contentType = "audio/aac"
+		args = append(args, "-c:a", "aac")
+		if effectiveBitrate > 0 {
+			args = append(args, "-b:a", fmt.Sprintf("%dk", effectiveBitrate))
+		}
+		args = append(args, "-f", "adts")
 	}
 	args = append(args, "pipe:1")
+
+	// Prepare the cache temp file before streaming; it is promoted atomically once FFmpeg exits cleanly.
+	var tmpFile *os.File
+	var tmpPath string
+	if cachePath != "" {
+		if err := os.MkdirAll(s.transcodeCache.Dir(), 0o755); err == nil {
+			if f, err := os.CreateTemp(s.transcodeCache.Dir(), ".tmp-*"); err == nil {
+				tmpFile, tmpPath = f, f.Name()
+			} else {
+				s.log.Warn("create transcode cache temp failed", "error", err)
+			}
+		} else {
+			s.log.Warn("create transcode cache dir failed", "error", err)
+		}
+	}
+	defer func() {
+		if tmpFile != nil {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	writeCacheChunk := func(p []byte) {
+		if tmpFile == nil {
+			return
+		}
+		if _, err := tmpFile.Write(p); err != nil {
+			_ = tmpFile.Close()
+			tmpFile = nil
+			_ = os.Remove(tmpPath)
+		}
+	}
+	finishCache := func(commit bool) {
+		if tmpFile == nil || tmpPath == "" {
+			return
+		}
+		if !commit {
+			_ = tmpFile.Close()
+			tmpFile = nil
+			_ = os.Remove(tmpPath)
+			tmpPath = ""
+			return
+		}
+		closeErr := tmpFile.Close()
+		tmpFile = nil
+		if closeErr != nil {
+			_ = os.Remove(tmpPath)
+			tmpPath = ""
+			return
+		}
+		if err := os.Rename(tmpPath, cachePath); err != nil {
+			// Windows does not replace an existing destination; retry after removing the stale entry.
+			_ = os.Remove(cachePath)
+			if err2 := os.Rename(tmpPath, cachePath); err2 != nil {
+				_ = os.Remove(tmpPath)
+				tmpPath = ""
+				s.log.Debug("store transcode cache entry failed", "error", err2)
+				return
+			}
+		}
+		tmpPath = ""
+		s.transcodeCache.Cleanup(time.Now())
+	}
 
 	cmd := exec.CommandContext(ctx, s.cfg.FFmpegPath, args...)
 	stderr := &limitedBuffer{max: 2048}
@@ -220,16 +367,13 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h := w.Header()
-	h.Set("Content-Type", contentType)
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no")
-	h.Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", url.QueryEscape(t.ID)+"."+format))
+	writeTranscodeHeaders(w, t.ID, format, contentType, "miss")
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	if _, werr := w.Write(buf[:n]); werr != nil {
 		return
 	}
+	writeCacheChunk(buf[:n])
 	if flusher != nil {
 		flusher.Flush()
 	}
@@ -240,6 +384,7 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 				if _, werr := w.Write(buf[:n]); werr != nil {
 					return
 				}
+				writeCacheChunk(buf[:n])
 				if flusher != nil {
 					flusher.Flush()
 				}
@@ -250,10 +395,18 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Normal completion (or client disconnect): reap ffmpeg exactly once.
-	if err := cmd.Wait(); err != nil {
+	waitErr := cmd.Wait()
+	waited = true
+	if waitErr != nil {
 		if msg := stderr.String(); msg != "" && r.Context().Err() == nil {
 			s.log.Warn("transcode ended with error", "track", t.ID, "error", msg)
 		}
+		finishCache(false)
+		return
 	}
-	waited = true
+	if r.Context().Err() != nil {
+		finishCache(false)
+		return
+	}
+	finishCache(true)
 }

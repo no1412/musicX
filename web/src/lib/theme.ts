@@ -1,4 +1,4 @@
-export type ThemeId = 'warm' | 'ocean' | 'forest' | 'dusk' | 'light'
+export type ThemeId = 'warm' | 'light'
 
 export interface ThemeDefinition {
   id: ThemeId
@@ -23,27 +23,6 @@ export const THEMES: ThemeDefinition[] = [
     preview: { bg: '#13100d', surface: '#28221b', accent: '#fbbf24', accent2: '#f97316', text: '#f5efe5' },
   },
   {
-    id: 'ocean',
-    name: '深海蓝调',
-    description: '静谧深海与冷蓝光晕',
-    dark: true,
-    preview: { bg: '#0b1220', surface: '#1d2f4d', accent: '#60bdfa', accent2: '#6366f1', text: '#eef4ff' },
-  },
-  {
-    id: 'forest',
-    name: '森林青苔',
-    description: '沉静墨绿与森系清新',
-    dark: true,
-    preview: { bg: '#0c1711', surface: '#1e3529', accent: '#34d399', accent2: '#14b8a6', text: '#f0f7ef' },
-  },
-  {
-    id: 'dusk',
-    name: '暮霭紫霞',
-    description: '暮色紫罗兰与玫瑰粉',
-    dark: true,
-    preview: { bg: '#130e1b', surface: '#2d2241', accent: '#c084fc', accent2: '#ec4899', text: '#f7f0fb' },
-  },
-  {
     id: 'light',
     name: '晨光纸白',
     description: '柔和纸感浅色主题',
@@ -53,6 +32,7 @@ export const THEMES: ThemeDefinition[] = [
 ]
 
 const STORAGE_KEY = 'musicx:theme'
+const LEGACY_DARK_THEMES = ['ocean', 'forest', 'dusk']
 
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && THEMES.some((theme) => theme.id === value)
@@ -66,6 +46,11 @@ export function getStoredTheme(): ThemeId {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY)
     if (isThemeId(saved)) return saved
+    if (saved && LEGACY_DARK_THEMES.includes(saved)) {
+      // Removed dark themes fall back to the warm dark theme.
+      window.localStorage.setItem(STORAGE_KEY, 'warm')
+      return 'warm'
+    }
   } catch {
     /* ignore storage failures */
   }

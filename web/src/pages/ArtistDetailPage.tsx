@@ -1,8 +1,9 @@
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, Mic, Play, Shuffle } from 'lucide-react'
 import { errorMessage, get } from '../lib/api'
 import type { ArtistDetail } from '../lib/types'
+import { useBack, useScrollToTop } from '../hooks/useScroll'
 import { usePlayArtist } from '../hooks/usePlay'
 import { AlbumGrid } from '../components/cards'
 import { TrackTable } from '../components/TrackTable'
@@ -11,6 +12,8 @@ import { Cover, EmptyState, ErrorState, PageLoader } from '../components/ui'
 export function ArtistDetailPage() {
   const { id = '' } = useParams()
   const playArtist = usePlayArtist()
+  const back = useBack('/artists')
+  useScrollToTop()
 
   const query = useQuery({
     queryKey: ['artist', id],
@@ -18,18 +21,22 @@ export function ArtistDetailPage() {
     enabled: Boolean(id),
   })
 
-  const back = (
-    <Link to="/artists" className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300">
+  const backLink = (
+    <button
+      type="button"
+      onClick={back}
+      className="mb-4 inline-flex items-center gap-1 text-sm text-sand transition hover:text-amber-300"
+    >
       <ChevronLeft size={16} />
       返回歌手
-    </Link>
+    </button>
   )
 
   if (query.isLoading) return <PageLoader />
   if (query.isError) {
     return (
       <div>
-        {back}
+        {backLink}
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       </div>
     )
@@ -38,7 +45,7 @@ export function ArtistDetailPage() {
   if (!data) {
     return (
       <div>
-        {back}
+        {backLink}
         <EmptyState icon={<Mic size={32} />} title="歌手不存在" description="这位歌手可能已被移除，或你无权访问其所在的媒体库。" />
       </div>
     )
@@ -48,7 +55,7 @@ export function ArtistDetailPage() {
 
   return (
     <div>
-      {back}
+      {backLink}
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-rose-500/10 blur-3xl" />
         <div className="relative flex flex-col items-center gap-5 text-center sm:flex-row sm:items-end sm:gap-7 sm:text-left">
