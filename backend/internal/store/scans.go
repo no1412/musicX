@@ -220,6 +220,26 @@ func (s *Store) UpsertScannedTracks(ctx context.Context, libraryID string, items
 	return added, updated, nil
 }
 
+// CleanupOrphanEntities removes albums and artists that are no longer
+// referenced by any track after metadata updates (for example when repaired
+// tag encodings cause tracks to move to the corrected album/artist).
+func (s *Store) CleanupOrphanEntities(ctx context.Context) error {
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM albums WHERE NOT EXISTS (
+		SELECT 1 FROM tracks t WHERE t.album_id = albums.id)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM artists WHERE NOT EXISTS (
+		SELECT 1 FROM track_artists ta WHERE ta.artist_id = artists.id)`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // MarkLibraryMissing flags tracks whose files disappeared. Returns the number newly marked missing.
 func (s *Store) MarkLibraryMissing(ctx context.Context, libraryID string, seen map[string]bool) (int, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT id, file_path FROM tracks WHERE library_id = ? AND missing = 0`, libraryID)

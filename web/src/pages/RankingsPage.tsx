@@ -11,9 +11,9 @@ import { Cover, EmptyState, ErrorState, PageLoader, Pagination } from '../compon
 const PAGE_SIZE = 50
 
 function rankStyle(rank: number): string {
-  if (rank === 1) return 'bg-gradient-to-br from-amber-300 to-orange-500 text-on-accent shadow-glow'
-  if (rank === 2) return 'bg-gradient-to-br from-slate-200 to-slate-400 text-ink-950'
-  if (rank === 3) return 'bg-gradient-to-br from-orange-300 to-rose-400 text-ink-950'
+  if (rank === 1) return 'bg-gradient-to-br from-yellow-300 to-yellow-500 text-yellow-950 shadow-md'
+  if (rank === 2) return 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900'
+  if (rank === 3) return 'bg-gradient-to-br from-[#fdba74] to-[#fb923c] text-[#431407]'
   return 'bg-ink-800 text-mute'
 }
 

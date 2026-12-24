@@ -56,6 +56,7 @@ export function SettingsAccountPage() {
     queryKey: ['transcode-cache'],
     queryFn: () => get<TranscodeCacheInfo>('/settings/transcode-cache'),
     staleTime: 10_000,
+    refetchInterval: 5_000,
   })
 
   const updateCache = useMutation({
@@ -261,7 +262,7 @@ export function SettingsAccountPage() {
                       className="flex h-8 w-8 flex-none items-center justify-center rounded-xl"
                       style={{ background: `linear-gradient(135deg, ${t.preview.accent}, ${t.preview.accent2})` }}
                     >
-                      <Music2 size={14} style={{ color: t.preview.bg }} />
+                      <Music2 size={14} color="#ffffff" />
                     </span>
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="h-1.5 w-3/4 rounded-full" style={{ background: t.preview.text, opacity: 0.88 }} />
@@ -443,7 +444,7 @@ export function SettingsAccountPage() {
                   <HardDrive size={15} className="text-amber-400" />
                   转码缓存
                 </div>
-                <p className="mt-0.5 text-xs text-mute">完成的转码文件会缓存到服务器磁盘，再次播放同一首歌时直接命中缓存，不再重复转码。</p>
+                <p className="mt-0.5 text-xs text-mute">仅对浏览器无法直接播放的格式（APE、WMA、DSF 等）生效：完成转码后写入服务器磁盘，再次播放同一首歌时直接命中缓存。MP3、FLAC、M4A 等原生格式直接播放，不占用缓存。本页每 5 秒自动刷新用量。</p>
               </div>
               <button
                 type="button"
@@ -492,6 +493,11 @@ export function SettingsAccountPage() {
                       </button>
                     ) : null}
                   </div>
+                  {cache.file_count === 0 ? (
+                    <p className="mt-2 text-[11px] leading-relaxed text-mute/90">
+                      暂无缓存文件。完整播放一次需要转码的歌曲后会自动生成；中途切换歌曲或拖动进度会重新发起转码。
+                    </p>
+                  ) : null}
                 </div>
 
                 {isAdmin ? (

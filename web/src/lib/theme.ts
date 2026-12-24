@@ -1,4 +1,4 @@
-export type ThemeId = 'warm' | 'light'
+export type ThemeId = 'dark' | 'light'
 
 export interface ThemeDefinition {
   id: ThemeId
@@ -16,23 +16,23 @@ export interface ThemeDefinition {
 
 export const THEMES: ThemeDefinition[] = [
   {
-    id: 'warm',
-    name: '琥珀暖夜',
-    description: '温暖琥珀与深棕夜色',
+    id: 'dark',
+    name: '深色',
+    description: '沉稳深灰背景与蓝色强调色',
     dark: true,
-    preview: { bg: '#13100d', surface: '#28221b', accent: '#fbbf24', accent2: '#f97316', text: '#f5efe5' },
+    preview: { bg: '#0f0f12', surface: '#18181b', accent: '#3b82f6', accent2: '#6366f1', text: '#f4f4f5' },
   },
   {
     id: 'light',
-    name: '晨光纸白',
-    description: '柔和纸感浅色主题',
+    name: '浅色',
+    description: '清爽白色卡片与浅灰背景',
     dark: false,
-    preview: { bg: '#faf6ef', surface: '#ffffff', accent: '#d9480f', accent2: '#9a3412', text: '#2a2118' },
+    preview: { bg: '#f4f6fa', surface: '#ffffff', accent: '#2563eb', accent2: '#4f46e5', text: '#0f172a' },
   },
 ]
 
 const STORAGE_KEY = 'musicx:theme'
-const LEGACY_DARK_THEMES = ['ocean', 'forest', 'dusk']
+const LEGACY_DARK_THEMES = ['warm', 'ocean', 'forest', 'dusk']
 
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && THEMES.some((theme) => theme.id === value)
@@ -47,14 +47,14 @@ export function getStoredTheme(): ThemeId {
     const saved = window.localStorage.getItem(STORAGE_KEY)
     if (isThemeId(saved)) return saved
     if (saved && LEGACY_DARK_THEMES.includes(saved)) {
-      // Removed dark themes fall back to the warm dark theme.
-      window.localStorage.setItem(STORAGE_KEY, 'warm')
-      return 'warm'
+      // Migrate legacy theme names to the standard dark theme.
+      window.localStorage.setItem(STORAGE_KEY, 'dark')
+      return 'dark'
     }
   } catch {
     /* ignore storage failures */
   }
-  return 'warm'
+  return 'dark'
 }
 
 export function applyTheme(id: ThemeId, persist = true): void {
@@ -62,6 +62,8 @@ export function applyTheme(id: ThemeId, persist = true): void {
   const root = document.documentElement
   root.dataset.theme = theme.id
   root.style.colorScheme = theme.dark ? 'dark' : 'light'
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', theme.preview.bg)
   if (persist) {
     try {
       window.localStorage.setItem(STORAGE_KEY, theme.id)

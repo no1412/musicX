@@ -63,7 +63,7 @@ export function SeekBar({ value, max, onSeek, label, className = '' }: SeekBarPr
         <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ width: `${pct}%` }} />
       </div>
       <div
-        className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-amber-100 shadow-md opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"
+        className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-white shadow-md ring-1 ring-black/10 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"
         style={{ left: `calc(${pct}% - 7px)` }}
       />
     </div>

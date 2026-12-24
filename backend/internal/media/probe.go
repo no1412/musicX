@@ -26,7 +26,10 @@ var audioExts = map[string]bool{
 
 // probeVersion identifies the metadata extraction behavior. Bump it whenever
 // probing changes so the scanner re-probes unchanged files once.
-const probeVersion = 2
+// v3: repair legacy GBK/GB18030/Big5 and misdecoded UTF-8 tag text.
+// v4: also repair embedded lyrics and GBK/Big5 .lrc sidecars.
+// v5: repair UTF-8 mojibake runs inside otherwise Unicode text.
+const probeVersion = 5
 
 // IsSupportedAudio reports whether path has a supported audio extension.
 func IsSupportedAudio(path string) bool {
@@ -130,6 +133,7 @@ func lowerTags(in map[string]string) map[string]string {
 		if v == "" {
 			continue
 		}
+		v = fixTagEncoding(v)
 		key := strings.ToLower(strings.TrimSpace(k))
 		if _, exists := out[key]; !exists {
 			out[key] = v
@@ -177,6 +181,7 @@ func pickEmbeddedLyrics(tagMaps ...map[string]string) string {
 			if v == "" {
 				continue
 			}
+			v = fixTagEncoding(v)
 			score := lyricsTagPriority(k)
 			if score == 0 {
 				continue
@@ -288,9 +293,19 @@ func readTextFileLimited(path string, maxBytes int64) string {
 	if err != nil {
 		return ""
 	}
-	s := strings.ReplaceAll(strings.ToValidUTF8(string(b), ""), "\x00", "")
-	// Strip UTF-8 BOM.
-	s = strings.TrimPrefix(s, "\uFEFF")
+	// Sidecar lyrics in legacy Chinese libraries are often GBK/GB18030 or Big5
+	// instead of UTF-8. Decode them when possible before falling back to
+	// stripping invalid bytes.
+	s := string(b)
+	if utf8.Valid(b) {
+		// Strip UTF-8 BOM.
+		s = strings.TrimPrefix(s, "\uFEFF")
+	} else if decoded, ok := decodeLegacyBytes(b); ok {
+		s = decoded
+	} else {
+		s = strings.ToValidUTF8(s, "")
+	}
+	s = strings.ReplaceAll(s, "\x00", "")
 	return strings.TrimSpace(s)
 }
 

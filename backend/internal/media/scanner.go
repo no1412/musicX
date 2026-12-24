@@ -322,6 +322,9 @@ func (s *Scanner) run(jobID string, lib *store.Library) {
 	}
 	job.Missing = missing
 	job.Processed = job.Total
+	if err := s.store.CleanupOrphanEntities(ctx); err != nil {
+		s.log.Warn("cleanup orphan albums/artists failed", "job", jobID, "error", err)
+	}
 	finish("completed", fmt.Sprintf("扫描完成：新增 %d，更新 %d，跳过 %d，缺失 %d，错误 %d", job.Added, job.Updated, job.Skipped, job.Missing, job.Errors))
 	s.log.Info("scan completed", "library", lib.Name, "job", jobID, "total", job.Total, "added", job.Added, "updated", job.Updated, "skipped", job.Skipped, "missing", job.Missing, "errors", job.Errors)
 }

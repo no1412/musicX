@@ -4,14 +4,16 @@
 
 ## 功能特性
 
-- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在「设置 → 媒体库与扫描」查看。每个媒体库可设置自动扫描频率（不启用 / 实时 / 30 分钟 / 6 小时 / 12 小时 / 24 小时），支持一键「扫描全部」按队列依次扫描所有媒体库。
+- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；兼容修复旧式 GBK / GB18030 / Big5 编码标签以及被误读为 Latin-1 的 UTF-8 标签，避免歌曲名、歌手、专辑显示乱码；扫描错误按文件记录，在「设置 → 媒体库与扫描」查看。每个媒体库可设置自动扫描频率（不启用 / 实时 / 30 分钟 / 6 小时 / 12 小时 / 24 小时），支持一键「扫描全部」按队列依次扫描所有媒体库。
 - **在线播放**：
   - 浏览器原生支持的格式（MP3 / FLAC / AAC(M4A) / OGG / WAV）直接以 HTTP Range（206）流式播放，支持拖动进度条。
   - 浏览器不支持的格式（WMA / APE / DSD / DTS 等）通过 FFmpeg 实时转码为 MP3 或 AAC（ADTS）流式输出，支持 `start` 秒偏移实现转码流定位。
   - 前端在原生播放失败时自动降级为转码播放一次。
+  - 完成的转码结果会缓存到 `<DataDir>/transcode-cache/`，再次播放同一首歌直接命中缓存并支持 Range/206；缓存上限与自动清理周期可在「设置」中配置。MP3、FLAC、M4A 等浏览器原生格式直接播放，不占用转码缓存。
 - **浏览与检索**：首页统计、最近添加、继续收听（支持左右滑动按钮查看）、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
 - **个人空间**：歌单（增删改、排序、封面取首曲封面或占位图）、收藏、播放历史、听歌排行（按当前账号全部时间内的播放次数从高到低排序）、断点续播进度（内存缓冲 + 定时落盘）。
 - **用户头像与统一设置**：侧边栏左下角进入统一的「设置」页面，集中管理个人资料（可上传 PNG/JPG/WebP 头像并自动裁剪压缩为正方形，未设置时显示系统默认头像）、外观与播放偏好，以及管理员的媒体库扫描、用户管理和数据备份。
+- **浅色 / 深色主题**：提供「深色」（中性深灰背景 + 蓝色强调色）与「浅色」（白色卡片 + 浅灰背景 + 蓝色强调色）两套常规主题，切换立即生效并保存在当前浏览器中。
 - **多用户与权限隔离**：
   - 角色：`admin` / `user`；管理员可管理音乐库、触发扫描、管理用户与授权、创建备份。
   - 每个音乐库可按用户授权；所有列表、搜索、专辑/歌手、封面、歌词、播放、转码、进度、收藏、历史接口都按调用者可见范围过滤，越权访问统一返回 `404 not_found`。
@@ -152,6 +154,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 - 支持扫描的扩展名：`.mp3 .flac .m4a .aac .ogg .oga .opus .wav .aiff .aif .wma .ape .dsf .dff .mka .webm`。扫描时忽略隐藏文件以及隐藏目录、以 `@` 开头的目录（如 `@eaDir`）和 `#recycle`、`$RECYCLE.BIN`、`lost+found`、`System Volume Information`、`__MACOSX`。
 - 标签读取优先使用 ffprobe 返回的格式/流标签，缺失标题时回退为文件名（去掉扩展名与常见音轨号前缀），缺失歌手/专辑时记为「未知歌手」/「未知专辑」。
+- 旧式标签编码修复：部分 MP3/APE 文件以 GBK / GB18030 或 Big5 写入 ID3 标签却声明为 ISO-8859-1，ffprobe 会按 Latin-1 输出乱码；扫描时会自动识别并还原为正确的中文/日文文本，同时修复被误读为 Latin-1 的 UTF-8 标签、内嵌歌词与 `.lrc` 歌词文件。探测版本升级后，下次扫描会自动重新探测未变化的文件。
 - 同一目录下多个歌手用 `;`、`/` 等分隔时会拆分为多个歌手关联；`专辑艺人` 缺失时回退为首位歌手。
 - 封面来源：音频内嵌封面 > 同名图片（`<音频文件名>.jpg/.png/.webp`）> 目录封面（`cover` / `folder` / `front` / `album` / `albumart` / `albumartsmall`，扩展名 `.jpg .jpeg .png .webp`，不区分大小写）。所有封面统一转为 JPEG 并缓存在 `<DataDir>/covers/`；没有封面的资源返回确定性的 SVG 占位图（带首字母），不会 404。
 - 歌词来源：内嵌歌词标签 > 同名 `.lrc` 文件（UTF-8，去除 BOM）。无歌词时返回空字符串。
@@ -164,10 +167,11 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 ## 播放与转码
 
 - 原生流：`GET /api/v1/tracks/{id}/stream`，支持 `Range`、`Content-Range`、`206`、`416`，并返回正确的 `Content-Type`（`audio/mpeg`、`audio/flac`、`audio/mp4`、`audio/ogg`、`audio/wav`、`audio/x-ms-wma` 等）。`?download=1` 强制以附件下载。
-- 转码流：`GET /api/v1/tracks/{id}/transcode?format=mp3|aac&bitrate=128|192|256|320&start=<秒>`。
-  - `format` 默认 `mp3`，`bitrate` 默认 `192`（会归一到支持的档位），非法的 `start` 按 0 处理。
+- 转码流：`GET /api/v1/tracks/{id}/transcode?format=mp3|aac&bitrate=original|128|192|256|320&start=<秒>`。
+  - `format` 默认 `mp3`；`bitrate=original`（前端默认）按源曲目码率归一到支持的档位，缺省时按 `192` 处理；非法的 `start` 按 0 处理。
   - 响应 `Cache-Control: no-store`，`inline` 文件名；转码立即失败且没有任何输出时返回 `502 transcode_failed`；当 FFmpeg 不可用时返回 `503 ffmpeg_unavailable`。
   - 需要排队超过 5 秒时返回 `429 transcode_busy`（带 `Retry-After`）。
+  - 转码完成后的文件按「曲目 ID + 文件修改时间/大小 + 格式 + 码率 + 起播偏移」缓存到 `<DataDir>/transcode-cache/`，响应头 `X-Transcode-Cache` 为 `hit` 或 `miss`；命中缓存后支持 `Range` 请求。缓存上限（1/4/8/16 GB）与自动清理周期（7/14/21 天）由管理员在设置页配置，也可手动清空。
 - 前端优先使用原生流（依据 `canPlayType`），对不受支持的格式使用转码流；若原生流播放发生解码错误，会自动切换到转码流重试一次。
 
 ## 用户与权限模型
@@ -245,6 +249,8 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | GET | `/admin/scans`、`/admin/scans/{id}`、`/admin/scans/{id}/errors` | 扫描历史、进度、错误明细 |
 | GET/POST/PATCH | `/admin/users`、`/admin/users/{id}` | 用户管理、角色/禁用/密码重置/音乐库授权 |
 | GET/POST | `/admin/backups` | 备份列表 / 创建备份 |
+| GET | `/settings/transcode-cache` | 转码缓存用量与上限/清理周期（登录用户可见） |
+| PUT/DELETE | `/admin/settings/transcode-cache` | 管理员设置缓存上限/清理周期或清空缓存 |
 
 ## V1 范围与已知限制
 
