@@ -101,7 +101,7 @@ export function PlayerBar() {
               <Maximize2 size={20} className="text-white drop-shadow-md" />
             </span>
           </button>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
               <Link
                 to={`/songs/${encodeURIComponent(current.id)}`}
