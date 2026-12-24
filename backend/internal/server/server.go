@@ -137,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 			p.Delete("/playlists/{id}/tracks/{trackId}", s.handleRemovePlaylistTrack)
 			p.Put("/playlists/{id}/order", s.handleReorderPlaylist)
 			p.Get("/playlists/{id}/cover", s.handlePlaylistCover)
+			p.Put("/playlists/{id}/cover", s.handleUpdatePlaylistCover)
 
 			p.Route("/admin", func(adm chi.Router) {
 				adm.Use(s.requireAdmin)
@@ -152,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 				adm.Get("/users", s.handleAdminListUsers)
 				adm.Post("/users", s.handleAdminCreateUser)
 				adm.Patch("/users/{id}", s.handleAdminUpdateUser)
+				adm.Delete("/users/{id}", s.handleAdminDeleteUser)
 				adm.Post("/backups", s.handleAdminCreateBackup)
 				adm.Get("/backups", s.handleAdminListBackups)
 				adm.Put("/settings/transcode-cache", s.handleUpdateTranscodeCache)

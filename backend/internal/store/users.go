@@ -232,6 +232,56 @@ func (s *Store) SetUserLibraries(ctx context.Context, userID string, libraryIDs 
 	return tx.Commit()
 }
 
+// DeleteUser removes a user account and every row associated with it: sessions,
+// library grants, playlists and their tracks, favorites, recent history,
+// playback positions and ranking stats. The last active administrator is protected.
+func (s *Store) DeleteUser(ctx context.Context, id string) error {
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var role string
+	if err := tx.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ?`, id).Scan(&role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if role == "admin" {
+		var admins int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE role = 'admin' AND disabled = 0 AND id != ?`, id).Scan(&admins); err != nil {
+			return err
+		}
+		if admins == 0 {
+			return ErrLastAdmin
+		}
+	}
+	cleanup := []string{
+		`DELETE FROM playlist_tracks WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id = ?)`,
+		`DELETE FROM playlists WHERE user_id = ?`,
+		`DELETE FROM favorites WHERE user_id = ?`,
+		`DELETE FROM play_history WHERE user_id = ?`,
+		`DELETE FROM playback_positions WHERE user_id = ?`,
+		`DELETE FROM play_rankings WHERE user_id = ?`,
+		`DELETE FROM library_users WHERE user_id = ?`,
+		`DELETE FROM sessions WHERE user_id = ?`,
+	}
+	for _, stmt := range cleanup {
+		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
 // --- sessions ---
 
 func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, userAgent string, expiresAt int64) error {

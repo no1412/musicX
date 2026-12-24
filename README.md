@@ -11,9 +11,9 @@
   - 前端在原生播放失败时自动降级为转码播放一次。
   - 完成的转码结果会缓存到 `<DataDir>/transcode-cache/`，再次播放同一首歌直接命中缓存并支持 Range/206；缓存上限与自动清理周期可在「设置」中配置。MP3、FLAC、M4A 等浏览器原生格式直接播放，不占用转码缓存。
 - **浏览与检索**：首页统计、最近添加、继续收听（支持左右滑动按钮查看）、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
-- **个人空间**：歌单（增删改、排序、封面取首曲封面或占位图）、收藏、播放历史、听歌排行（按当前账号全部时间内的播放次数从高到低排序）、断点续播进度（内存缓冲 + 定时落盘）。添加到歌单时会标记已存在的歌曲且不会打乱歌单顺序。
+- **个人空间**：歌单（增删改、排序、封面可手动选择歌单内歌曲海报或上传自定义图片，也可恢复自动封面或使用占位图）、收藏、最近播放（最多展示最近 100 条记录）、听歌排行（按当前账号全部时间内的播放次数从高到低排序，清空最近播放记录不影响排行）、断点续播进度（内存缓冲 + 定时落盘）。添加到歌单时会标记已存在的歌曲且不会打乱歌单顺序。
 - **播放交互**：沉浸播放页支持收藏、添加到歌单、加入队列与查看歌曲详情，播放队列提供悬浮按钮一键定位到当前播放歌曲。上次播放的歌曲与播放队列按账号保存在浏览器本地，页面刷新或重新登录后会自动恢复并保持暂停状态。
-- **用户头像与统一设置**：侧边栏左下角进入统一的「设置」页面，集中管理个人资料（可上传 PNG/JPG/WebP 头像并自动裁剪压缩为正方形，未设置时显示系统默认头像）、外观与播放偏好，以及管理员的媒体库扫描、用户管理和数据备份；管理员新建或编辑用户时也可为其设置头像。
+- **用户头像与统一设置**：侧边栏左下角进入统一的「设置」页面，集中管理个人资料（可上传 PNG/JPG/WebP 头像并自动裁剪压缩为正方形，未设置时显示系统默认头像）、外观与播放偏好，以及管理员的媒体库扫描、用户管理和数据备份；管理员新建或编辑用户时也可为其设置头像。用户管理支持删除用户（二次确认，当前登录账号不可删除），删除时会一并清理该用户的歌单、收藏、播放记录、进度、听歌排行与登录会话。
 - **浅色 / 深色主题**：提供「深色」（中性深灰背景 + 蓝色强调色）与「浅色」（白色卡片 + 浅灰背景 + 蓝色强调色）两套常规主题，切换立即生效并保存在当前浏览器中。
 - **多用户与权限隔离**：
   - 角色：`admin` / `user`；管理员可管理音乐库、触发扫描、管理用户与授权、创建备份。
@@ -237,19 +237,19 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | GET | `/tracks/{id}/stream` \| `/transcode` \| `/cover` \| `/lyrics` | 原生流 / 实时转码 / 封面 / 歌词 |
 | PUT/DELETE | `/tracks/{id}/favorite` | 收藏 / 取消收藏 |
 | POST | `/tracks/{id}/progress` \| `/played` | 保存播放进度 / 记录一次播放 |
-| GET | `/favorites`、`/history`、`/history/rankings`；DELETE `/history` | 收藏列表、播放历史、听歌排行（按全部时间播放次数倒序，支持分页）、清空历史 |
+| GET | `/favorites`、`/history`、`/history/rankings`；DELETE `/history` | 收藏列表、最近播放历史（最多返回最近 100 条）、听歌排行（按全部时间播放次数倒序，支持分页；清空历史不影响排行）、清空最近播放记录 |
 | GET | `/albums`、`/albums/{id}`、`/albums/{id}/cover` | 专辑列表 / 详情 / 封面 |
 | GET | `/artists`、`/artists/{id}`、`/artists/{id}/cover` | 歌手列表 / 详情 / 封面 |
 | GET | `/search?q=` | 搜索歌曲、专辑、歌手 |
 | GET/POST | `/playlists`；GET/PATCH/DELETE `/playlists/{id}` | 歌单列表（`track_id` 查询参数会为每个歌单返回 `has_track` 标记歌曲是否已存在）、创建、详情、编辑、删除 |
 | POST/DELETE | `/playlists/{id}/tracks`、`/playlists/{id}/tracks/{trackId}` | 添加（单曲或 `track_ids` 批量，重复添加无副作用且不会改变歌单排序）/ 移除曲目 |
 | PUT | `/playlists/{id}/order` | 调整曲目顺序 |
-| GET | `/playlists/{id}/cover` | 歌单封面 |
+| GET/PUT | `/playlists/{id}/cover` | 获取歌单封面 / 设置歌单封面：`track_id` 选择歌单内带封面的歌曲，`image` 上传 PNG/JPG/WebP data URL，空对象恢复自动封面 |
 | GET/POST/PATCH/DELETE | `/admin/libraries`、`/admin/libraries/{id}` | 音乐库管理（创建/更新支持 `scan_frequency`；`grant_all_users` 设为 true 后所有普通用户（含之后新建用户）无需单独授权即可访问） |
 | POST | `/admin/libraries/{id}/scan` | 触发扫描（`202`，已有扫描进行中返回 `409 scan_running`） |
 | POST | `/admin/libraries/scan-all` | 一键扫描所有媒体库，任务入队依次执行（`202`，返回 `{items,count}`） |
 | GET | `/admin/scans`、`/admin/scans/{id}`、`/admin/scans/{id}/errors` | 扫描历史、进度、错误明细 |
-| GET/POST/PATCH | `/admin/users`、`/admin/users/{id}` | 用户管理：创建/编辑（支持 `avatar` 头像数据 URL）、角色、禁用、密码重置、音乐库授权 |
+| GET/POST/PATCH/DELETE | `/admin/users`、`/admin/users/{id}` | 用户管理：创建/编辑（支持 `avatar` 头像数据 URL）、角色、禁用、密码重置、音乐库授权、删除用户及其全部关联数据（不能删除当前账号） |
 | GET/POST | `/admin/backups` | 备份列表 / 创建备份 |
 | GET | `/settings/transcode-cache` | 转码缓存用量与上限/清理周期（登录用户可见） |
 | PUT/DELETE | `/admin/settings/transcode-cache` | 管理员设置缓存上限/清理周期或清空缓存 |

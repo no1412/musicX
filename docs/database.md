@@ -2,7 +2,7 @@
 
 数据库使用 SQLite（`STRICT` 表、WAL 模式），时间戳统一为 UTC Unix 毫秒（`INTEGER`）。SQLite 不支持 MySQL 风格的列级 `COMMENT` 语法，因此表与字段备注保存在：
 
-- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`、`004_user_avatar.sql`、`005_library_grant_all_users.sql`）；
+- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`、`004_user_avatar.sql`、`005_library_grant_all_users.sql`、`006_playlist_cover.sql`、`007_play_rankings.sql`）；
 - 本文档维护的完整数据字典。
 
 > 说明：已上线的数据库不会重新执行旧迁移；字段备注属于文档与 Schema 源码层面的说明，不影响已有数据。
@@ -23,7 +23,8 @@
 | `favorites` | 用户收藏 |
 | `playlists` | 歌单（用户私有） |
 | `playlist_tracks` | 歌单曲目与排序 |
-| `play_history` | 播放历史 |
+| `play_history` | 播放历史（最近播放列表数据源，接口最多返回最近 100 条） |
+| `play_rankings` | 听歌排行统计（与播放历史分离，清空最近播放不影响排行） |
 | `playback_positions` | 用户播放进度 |
 | `scan_jobs` | 媒体库扫描任务与进度 |
 | `scan_errors` | 扫描错误明细 |
@@ -165,8 +166,10 @@
 | `user_id` | TEXT | NOT NULL, FK → users.id | 所属用户 ID（歌单仅本人可见） |
 | `name` | TEXT | NOT NULL | 歌单名称 |
 | `description` | TEXT | NOT NULL, DEFAULT `''` | 歌单简介 |
+| `cover_track_id` | TEXT | NOT NULL, DEFAULT `''` | 手动指定的歌单封面歌曲 ID（迁移 006 新增）：非空时优先使用该歌曲封面；空字符串表示自动选择歌单内带封面的歌曲 |
+| `cover_image` | TEXT | NOT NULL, DEFAULT `''` | 上传的自定义歌单封面图片 data URL（迁移 006 新增）：非空时优先于 `cover_track_id` |
 | `created_at` | INTEGER | NOT NULL | 创建时间（Unix 毫秒） |
-| `updated_at` | INTEGER | NOT NULL | 最后更新时间（Unix 毫秒） |
+| `updated_at` | INTEGER | NOT NULL | 最后更新时间（Unix 毫秒），修改歌单信息/封面/排序时更新 |
 
 ### playlist_tracks — 歌单曲目
 
@@ -186,6 +189,18 @@
 | `track_id` | TEXT | NOT NULL, FK → tracks.id | 歌曲 ID |
 | `played_at` | INTEGER | NOT NULL | 播放时间（Unix 毫秒） |
 | `ms_played` | INTEGER | NOT NULL, DEFAULT 0 | 本次播放时长（毫秒） |
+
+### play_rankings — 听歌排行统计
+
+| 字段 | 类型 | 约束/默认值 | 备注 |
+| --- | --- | --- | --- |
+| `user_id` | TEXT | NOT NULL, FK → users.id | 用户 ID，随用户删除级联删除 |
+| `track_id` | TEXT | NOT NULL, FK → tracks.id | 歌曲 ID，随歌曲删除级联删除 |
+| `play_count` | INTEGER | NOT NULL, DEFAULT 0 | 累计播放次数（迁移 007 新增） |
+| `total_ms_played` | INTEGER | NOT NULL, DEFAULT 0 | 累计播放时长（毫秒） |
+| `last_played_at` | INTEGER | NOT NULL, DEFAULT 0 | 最近一次播放时间（Unix 毫秒） |
+
+主键 `(user_id, track_id)`；迁移 007 会从已有 `play_history` 回填历史统计。每次记录播放时与 `play_history` 在同一事务中更新；清空最近播放只删除 `play_history`，不影响本表。
 
 ### playback_positions — 播放进度
 

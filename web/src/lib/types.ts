@@ -76,11 +76,17 @@ export interface ArtistSummary {
   album_count: number
 }
 
+export type PlaylistCoverSource = 'auto' | 'track' | 'image'
+
 export interface PlaylistSummary {
   id: string
   name: string
   description: string
   track_count: number
+  /** Effective track providing the cover: manually chosen track or the automatic track with artwork. */
+  cover_track_id?: string
+  /** auto = first track with artwork, track = manually chosen track, image = uploaded image. */
+  cover_source?: PlaylistCoverSource
   /** Present when listing playlists with a track_id filter; true if the track is already in this playlist. */
   has_track?: boolean
   created_at: number

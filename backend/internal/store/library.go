@@ -256,7 +256,9 @@ func (s *Store) GetTrack(ctx context.Context, a Access, userID, id string) (*Tra
 	return &rows[0], nil
 }
 
-// TrackContextForUser returns the artist names and album title for a track in accessible scope.
+const maxRecentHistory = 100
+
+// ListHistory returns the caller's most recent play records, capped at 100 entries.
 func (s *Store) ListHistory(ctx context.Context, a Access, page, pageSize int) ([]HistoryEntry, int, error) {
 	page, size := normalizePage(page, pageSize)
 	if size > 200 {
@@ -265,18 +267,30 @@ func (s *Store) ListHistory(ctx context.Context, a Access, page, pageSize int) (
 	scope, scopeArgs := accessibleSQL(a, "t")
 	whereSQL := `h.user_id = ? AND t.missing = 0 AND ` + scope
 	countArgs := append([]any{a.UserID}, scopeArgs...)
-	var total int
-	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE `+whereSQL, countArgs...).Scan(&total); err != nil {
+	var rawTotal int
+	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE `+whereSQL, countArgs...).Scan(&rawTotal); err != nil {
 		return nil, 0, err
+	}
+	total := rawTotal
+	if total > maxRecentHistory {
+		total = maxRecentHistory
+	}
+	offset := (page - 1) * size
+	if offset >= maxRecentHistory || total == 0 {
+		return []HistoryEntry{}, total, nil
+	}
+	limit := size
+	if offset+limit > maxRecentHistory {
+		limit = maxRecentHistory - offset
 	}
 	query := `SELECT h.id, h.played_at, h.ms_played, ` + trackSelectCols + `
 		FROM play_history h JOIN tracks t ON t.id = h.track_id
 		JOIN albums al ON al.id = t.album_id
 		LEFT JOIN playback_positions pp ON pp.user_id = ? AND pp.track_id = t.id
-		WHERE ` + whereSQL + ` ORDER BY h.played_at DESC LIMIT ? OFFSET ?`
+		WHERE ` + whereSQL + ` ORDER BY h.played_at DESC, h.id DESC LIMIT ? OFFSET ?`
 	args := []any{a.UserID, a.UserID}
 	args = append(args, countArgs...)
-	args = append(args, size, (page-1)*size)
+	args = append(args, limit, offset)
 	rows, err := s.read.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -312,30 +326,29 @@ func (s *Store) ListHistory(ctx context.Context, a Access, page, pageSize int) (
 	return out, total, rows.Err()
 }
 
-// ListHistoryRanking aggregates the caller's complete play history by track and orders
-// tracks by total play count (highest first). Tracks the caller can no longer access
-// or that are missing are excluded, matching ListHistory.
+// ListHistoryRanking returns the caller's all-time play stats per track, ordered
+// by total play count (highest first). It reads the dedicated play_rankings table
+// so clearing the recent-play list does not erase ranking history.
 func (s *Store) ListHistoryRanking(ctx context.Context, a Access, page, pageSize int) ([]HistoryRanking, int, error) {
 	page, size := normalizePage(page, pageSize)
 	if size > 200 {
 		size = 200
 	}
 	scope, scopeArgs := accessibleSQL(a, "t")
-	whereSQL := `h.user_id = ? AND t.missing = 0 AND ` + scope
+	whereSQL := `pr.user_id = ? AND t.missing = 0 AND ` + scope
 	countArgs := append([]any{a.UserID}, scopeArgs...)
 	var total int
-	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(DISTINCT h.track_id) FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE `+whereSQL, countArgs...).Scan(&total); err != nil {
+	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM play_rankings pr JOIN tracks t ON t.id = pr.track_id WHERE `+whereSQL, countArgs...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	query := `SELECT h.track_id, COUNT(1) AS play_count, COALESCE(SUM(h.ms_played), 0) AS total_ms, MAX(h.played_at) AS last_played_at, ` + trackSelectCols + `
-		FROM play_history h JOIN tracks t ON t.id = h.track_id
+	query := `SELECT pr.track_id, pr.play_count, pr.total_ms_played, pr.last_played_at, ` + trackSelectCols + `
+		FROM play_rankings pr JOIN tracks t ON t.id = pr.track_id
 		JOIN albums al ON al.id = t.album_id
 		LEFT JOIN playback_positions pp ON pp.user_id = ? AND pp.track_id = t.id
 		WHERE ` + whereSQL + `
-		GROUP BY h.track_id
-		ORDER BY play_count DESC, last_played_at DESC, t.title COLLATE NOCASE ASC, t.id ASC
+		ORDER BY pr.play_count DESC, pr.last_played_at DESC, t.title COLLATE NOCASE ASC, t.id ASC
 		LIMIT ? OFFSET ?`
-	// Placeholder order: favorites (trackSelectCols) -> progress join -> history user -> scope args.
+	// Placeholder order: favorites (trackSelectCols) -> progress join -> ranking user -> scope args.
 	args := []any{a.UserID, a.UserID}
 	args = append(args, countArgs...)
 	args = append(args, size, (page-1)*size)
@@ -376,10 +389,28 @@ func (s *Store) ListHistoryRanking(ctx context.Context, a Access, page, pageSize
 	return out, total, rows.Err()
 }
 
+// AddHistory records one play in the recent list and updates the all-time ranking stats.
 func (s *Store) AddHistory(ctx context.Context, userID, trackID string, msPlayed int64) error {
-	_, err := s.write.ExecContext(ctx, `INSERT INTO play_history(id, user_id, track_id, played_at, ms_played) VALUES(?, ?, ?, ?, ?)`,
-		newID(), userID, trackID, NowMS(), msPlayed)
-	return err
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := NowMS()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO play_history(id, user_id, track_id, played_at, ms_played) VALUES(?, ?, ?, ?, ?)`,
+		newID(), userID, trackID, now, msPlayed); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO play_rankings(user_id, track_id, play_count, total_ms_played, last_played_at)
+		VALUES(?, ?, 1, ?, ?)
+		ON CONFLICT(user_id, track_id) DO UPDATE SET
+			play_count = play_rankings.play_count + 1,
+			total_ms_played = play_rankings.total_ms_played + excluded.total_ms_played,
+			last_played_at = excluded.last_played_at`,
+		userID, trackID, msPlayed, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Stats(ctx context.Context, a Access, userID string) (HomeStats, error) {

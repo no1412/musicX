@@ -75,8 +75,9 @@ export function trackSubtitle(track: Track): string {
   return track.artist_display || '未知歌手'
 }
 
-export function coverUrl(kind: 'track' | 'album' | 'artist' | 'playlist', id: string, size = 300): string {
-  return `/api/v1/${kind === 'track' ? 'tracks' : kind === 'album' ? 'albums' : kind === 'artist' ? 'artists' : 'playlists'}/${encodeURIComponent(id)}/cover?size=${size}`
+export function coverUrl(kind: 'track' | 'album' | 'artist' | 'playlist', id: string, size = 300, version?: string | number): string {
+  const base = `/api/v1/${kind === 'track' ? 'tracks' : kind === 'album' ? 'albums' : kind === 'artist' ? 'artists' : 'playlists'}/${encodeURIComponent(id)}/cover?size=${size}`
+  return version === undefined || version === '' ? base : `${base}&v=${encodeURIComponent(String(version))}`
 }
 
 export function downloadUrl(trackId: string): string {

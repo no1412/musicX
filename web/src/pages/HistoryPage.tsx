@@ -62,7 +62,7 @@ export function HistoryPage() {
             <History size={26} className="text-amber-400" />
             最近播放
           </h1>
-          <p className="mt-1 text-sm text-mute">共 {total} 条播放记录 · 仅当前账号可见</p>
+          <p className="mt-1 text-sm text-mute">共 {total} 条播放记录（最多显示最近 100 条）· 仅当前账号可见</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/rankings" className="btn-secondary">
@@ -158,7 +158,7 @@ export function HistoryPage() {
       <ConfirmDialog
         open={confirmOpen}
         title="清空播放记录"
-        message="确定要清空全部播放记录吗？此操作只影响当前账号，且无法恢复。收藏、歌单与播放进度不受影响。"
+        message="确定要清空最近播放记录吗？此操作只影响当前账号的最近播放列表，且无法恢复。收藏、歌单、播放进度与听歌排行不受影响。"
         confirmText="清空记录"
         danger
         loading={clear.isPending}

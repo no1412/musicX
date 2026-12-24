@@ -390,6 +390,25 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, full)
 }
 
+func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	id := urlParam(r, "id")
+	if caller := currentUser(r); caller != nil && caller.ID == id {
+		writeError(w, http.StatusBadRequest, "cannot_delete_self", "不能删除当前登录的账号")
+		return
+	}
+	if s.progress != nil {
+		s.progress.DropUser(id)
+	}
+	if err := s.store.DeleteUser(r.Context(), id); err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	if s.progress != nil {
+		s.progress.DropUser(id)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- backups ---
 
 type backupInfo struct {

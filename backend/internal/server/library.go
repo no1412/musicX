@@ -340,6 +340,10 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 // --- covers ---
 
 func (s *Server) serveCover(w http.ResponseWriter, r *http.Request, t *store.Track, label string, size int) {
+	s.serveCoverWithCache(w, r, t, label, size, "public, max-age=86400")
+}
+
+func (s *Server) serveCoverWithCache(w http.ResponseWriter, r *http.Request, t *store.Track, label string, size int, cacheControl string) {
 	size = media.NormalizeCoverSize(size)
 	if t != nil && t.HasCover {
 		path, err := s.covers.Get(r.Context(), t, size)
@@ -349,7 +353,7 @@ func (s *Server) serveCover(w http.ResponseWriter, r *http.Request, t *store.Tra
 				defer f.Close()
 				if st, statErr := f.Stat(); statErr == nil {
 					w.Header().Set("Content-Type", "image/jpeg")
-					w.Header().Set("Cache-Control", "public, max-age=86400")
+					w.Header().Set("Cache-Control", cacheControl)
 					w.Header().Set("ETag", fmt.Sprintf(`"%s-%d-%d"`, t.ID, t.FileMtime, size))
 					http.ServeContent(w, r, t.ID+".jpg", st.ModTime(), f)
 					return
@@ -364,7 +368,11 @@ func (s *Server) serveCover(w http.ResponseWriter, r *http.Request, t *store.Tra
 	}
 	svg := media.PlaceholderSVG(label, size)
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	if cacheControl == "no-cache" {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+	}
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(svg)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {

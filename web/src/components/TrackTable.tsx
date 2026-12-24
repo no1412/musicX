@@ -11,9 +11,9 @@ import { ArtistLinks } from './ArtistLinks'
 import { Cover } from './ui'
 
 const COLS_DEFAULT =
-  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1.2fr)_52px_104px]'
+  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1.2fr)_52px_140px]'
 const COLS_PLAYLIST =
-  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1fr)_52px_136px]'
+  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1fr)_52px_156px]'
 
 interface TrackTableProps {
   tracks: Track[]

@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -194,6 +196,7 @@ func TestEndToEnd(t *testing.T) {
 	e.verifyPlaylists(t)
 	e.verifyBackups(t)
 	e.verifyAdminMisc(t)
+	e.verifyUserDeletion(t)
 }
 
 type trackRandomResponse struct {
@@ -1342,15 +1345,48 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 		t.Fatalf("bob ranking should be empty, got %+v", bobRank)
 	}
 
-	// Clearing history is per user.
+	// Clearing history is per user and keeps all-time rankings intact.
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
 	if hist := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history"); hist.Total != 0 {
 		t.Fatalf("alice history after clear = %d, want 0", hist.Total)
 	}
-	if ranking := getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings"); ranking.Total != 0 {
-		t.Fatalf("alice ranking after clear = %d, want 0", ranking.Total)
+	ranking = getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
+	if ranking.Total != 2 || len(ranking.Items) != 2 {
+		t.Fatalf("alice ranking after clear = %+v, want 2 tracks", ranking)
+	}
+	if ranking.Items[0].Track.ID != dawn.ID || ranking.Items[0].PlayCount != 2 || ranking.Items[0].TotalMSPlayed != 11000 ||
+		ranking.Items[1].Track.ID != sunrise.ID || ranking.Items[1].PlayCount != 1 || ranking.Items[1].TotalMSPlayed != 1500 {
+		t.Fatalf("alice ranking after clear = %+v", ranking.Items)
 	}
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
+
+	// The recent-play list only exposes the latest 100 records, while rankings keep counting.
+	for i := 0; i < 105; i++ {
+		alice.mustStatus(http.StatusNoContent, "POST", "/tracks/"+sunrise.ID+"/played", map[string]any{"ms_played": 1000})
+	}
+	hist = getJSON[apiPage[store.HistoryEntry]](t, alice, "/history?page_size=200")
+	if hist.Total != 100 || len(hist.Items) != 100 {
+		t.Fatalf("recent history should be capped at 100: total=%d len=%d", hist.Total, len(hist.Items))
+	}
+	if hist.Items[0].MSPlayed != 1000 || hist.Items[99].MSPlayed != 1000 {
+		t.Fatalf("unexpected recent history items: first=%+v last=%+v", hist.Items[0], hist.Items[99])
+	}
+	fourth := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history?page=4&page_size=40")
+	if fourth.Total != 100 || len(fourth.Items) != 0 {
+		t.Fatalf("history beyond 100 entries should be empty: total=%d len=%d", fourth.Total, len(fourth.Items))
+	}
+	ranking = getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
+	if ranking.Total != 2 || ranking.Items[0].Track.ID != sunrise.ID || ranking.Items[0].PlayCount != 106 || ranking.Items[0].TotalMSPlayed != 106500 {
+		t.Fatalf("ranking should include all plays beyond the 100-entry list: %+v", ranking.Items)
+	}
+	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
+	if hist := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history"); hist.Total != 0 {
+		t.Fatalf("alice history after second clear = %d, want 0", hist.Total)
+	}
+	ranking = getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
+	if ranking.Total != 2 || ranking.Items[0].Track.ID != sunrise.ID || ranking.Items[0].PlayCount != 106 {
+		t.Fatalf("ranking after second clear = %+v", ranking.Items)
+	}
 
 	// Played/progress validation.
 	alice.expectError(http.StatusBadRequest, "bad_request", "POST", "/tracks/"+dawn.ID+"/progress", map[string]string{"position_ms": "abc"})
@@ -1413,6 +1449,40 @@ func (e *e2e) verifyPlaylists(t *testing.T) {
 		t.Fatalf("empty playlist cover should be a labelled SVG: status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 
+	// Manual playlist cover: choose a track poster, upload an image, then reset to auto.
+	ogg := e.all["Ogg Song"]
+	picked := decodeBody[store.PlaylistSummary](t, alice.mustStatus(http.StatusOK, "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"track_id": ogg.ID}))
+	if picked.CoverSource != "track" || picked.CoverTrackID != ogg.ID {
+		t.Fatalf("playlist cover after choosing track = %+v", picked)
+	}
+	resp, body = alice.raw("GET", "/playlists/"+p1.ID+"/cover?size=300", nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/jpeg" || len(body) < 2 || body[0] != 0xFF {
+		t.Fatalf("chosen track cover: status=%d ct=%q len=%d", resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
+	}
+	// A track without artwork or outside the playlist cannot be used as its cover.
+	alice.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"track_id": sunrise.ID})
+	alice.expectError(http.StatusNotFound, "not_found", "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"track_id": secret.ID})
+	tinyCover := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte{137, 80, 78, 71, 13, 10, 26, 10})
+	alice.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"track_id": ogg.ID, "image": tinyCover})
+	alice.expectError(http.StatusBadRequest, "invalid_input", "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"image": "not-a-data-url"})
+	uploaded := decodeBody[store.PlaylistSummary](t, alice.mustStatus(http.StatusOK, "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"image": tinyCover}))
+	if uploaded.CoverSource != "image" || uploaded.CoverTrackID != "" {
+		t.Fatalf("playlist cover after upload = %+v", uploaded)
+	}
+	resp, body = alice.raw("GET", "/playlists/"+p1.ID+"/cover?size=300", nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" ||
+		!bytes.Equal(body, []byte{137, 80, 78, 71, 13, 10, 26, 10}) {
+		t.Fatalf("uploaded cover: status=%d ct=%q body=%v", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	autoCover := decodeBody[store.PlaylistSummary](t, alice.mustStatus(http.StatusOK, "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{}))
+	if autoCover.CoverSource != "auto" || autoCover.CoverTrackID == "" {
+		t.Fatalf("playlist cover after reset = %+v", autoCover)
+	}
+	resp, body = alice.raw("GET", "/playlists/"+p1.ID+"/cover?size=300", nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/jpeg" || len(body) < 2 || body[0] != 0xFF {
+		t.Fatalf("auto playlist cover after reset: status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+
 	// Playlists are private to their owner, even from admins.
 	if list := getJSON[apiList[store.PlaylistSummary]](t, admin, "/playlists"); len(list.Items) != 0 {
 		t.Fatalf("admin should not list alice's playlists: %+v", list.Items)
@@ -1428,6 +1498,7 @@ func (e *e2e) verifyPlaylists(t *testing.T) {
 		other.expectError(http.StatusNotFound, "not_found", "POST", "/playlists/"+p1.ID+"/tracks", map[string]any{"track_id": sunrise.ID})
 		other.expectError(http.StatusNotFound, "not_found", "PUT", "/playlists/"+p1.ID+"/order", map[string]any{"track_ids": []string{sunrise.ID}})
 		other.expectError(http.StatusNotFound, "not_found", "DELETE", "/playlists/"+p1.ID+"/tracks/"+sunrise.ID, nil)
+		other.expectError(http.StatusNotFound, "not_found", "PUT", "/playlists/"+p1.ID+"/cover", map[string]any{"track_id": ogg.ID})
 	}
 	// Bob cannot create a track in someone else's playlist either; and p1 is untouched.
 	got = getJSON[store.Playlist](t, alice, "/playlists/"+p1.ID)
@@ -1773,5 +1844,81 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	}
 	if users := getJSON[apiList[store.User]](t, admin, "/admin/users"); len(users.Items) != 4 {
 		t.Fatalf("users = %d, want 4", len(users.Items))
+	}
+}
+
+func (e *e2e) verifyUserDeletion(t *testing.T) {
+	t.Helper()
+	admin := e.admin
+	alice := e.alice
+	dawn := e.all["晨光"]
+
+	// The current account cannot delete itself; regular users cannot delete anyone.
+	admin.expectError(http.StatusBadRequest, "cannot_delete_self", "DELETE", "/admin/users/"+e.rootID, nil)
+	alice.expectError(http.StatusForbidden, "forbidden", "DELETE", "/admin/users/"+e.bobID, nil)
+	admin.expectError(http.StatusNotFound, "not_found", "DELETE", "/admin/users/no-such-user", nil)
+
+	// Create a disposable user with activity across every per-user table.
+	temp := createUser(t, admin, "tempdel", "Temp Delete", "tempdel12345", "user", []string{e.libMain.ID})
+	tempClient := newClient(t, e.env)
+	tempClient.login("tempdel", "tempdel12345")
+	tempClient.mustStatus(http.StatusOK, "GET", "/me", nil)
+	tempClient.mustStatus(http.StatusNoContent, "PUT", "/tracks/"+dawn.ID+"/favorite", nil)
+	pl := decodeBody[store.PlaylistSummary](t, tempClient.mustStatus(http.StatusCreated, "POST", "/playlists", map[string]any{"name": "临时歌单"}))
+	tempClient.mustStatus(http.StatusNoContent, "POST", "/playlists/"+pl.ID+"/tracks", map[string]any{"track_id": dawn.ID})
+	tempClient.mustStatus(http.StatusNoContent, "POST", "/tracks/"+dawn.ID+"/progress", map[string]any{"position_ms": 1200})
+	e.env.srv.progress.Flush()
+	tempClient.mustStatus(http.StatusNoContent, "POST", "/tracks/"+dawn.ID+"/played", map[string]any{"ms_played": 2000})
+	if hist := getJSON[apiPage[store.HistoryEntry]](t, tempClient, "/history"); hist.Total != 1 {
+		t.Fatalf("temp user history = %+v", hist)
+	}
+	if rank := getJSON[apiPage[store.HistoryRanking]](t, tempClient, "/history/rankings"); rank.Total != 1 {
+		t.Fatalf("temp user ranking = %+v", rank)
+	}
+	// A second session confirms all sessions are removed on delete.
+	tempClient2 := newClient(t, e.env)
+	tempClient2.login("tempdel", "tempdel12345")
+
+	admin.mustStatus(http.StatusNoContent, "DELETE", "/admin/users/"+temp.ID, nil)
+	tempClient.expectError(http.StatusUnauthorized, "unauthorized", "GET", "/me", nil)
+	tempClient2.expectError(http.StatusUnauthorized, "unauthorized", "GET", "/me", nil)
+	tempClient.expectError(http.StatusUnauthorized, "invalid_credentials", "POST", "/auth/login", map[string]string{
+		"username": "tempdel", "password": "tempdel12345",
+	})
+	for _, u := range getJSON[apiList[store.User]](t, admin, "/admin/users").Items {
+		if u.ID == temp.ID {
+			t.Fatalf("deleted user still listed: %+v", u)
+		}
+	}
+
+	// Verify every associated row was removed from SQLite.
+	db, err := sql.Open("sqlite", e.env.store.Path())
+	if err != nil {
+		t.Fatalf("open db for cascade check: %v", err)
+	}
+	defer db.Close()
+	checks := []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"users", `SELECT COUNT(1) FROM users WHERE id = ?`, []any{temp.ID}},
+		{"sessions", `SELECT COUNT(1) FROM sessions WHERE user_id = ?`, []any{temp.ID}},
+		{"library_users", `SELECT COUNT(1) FROM library_users WHERE user_id = ?`, []any{temp.ID}},
+		{"playlists", `SELECT COUNT(1) FROM playlists WHERE user_id = ?`, []any{temp.ID}},
+		{"playlist_tracks", `SELECT COUNT(1) FROM playlist_tracks WHERE playlist_id = ?`, []any{pl.ID}},
+		{"favorites", `SELECT COUNT(1) FROM favorites WHERE user_id = ?`, []any{temp.ID}},
+		{"play_history", `SELECT COUNT(1) FROM play_history WHERE user_id = ?`, []any{temp.ID}},
+		{"playback_positions", `SELECT COUNT(1) FROM playback_positions WHERE user_id = ?`, []any{temp.ID}},
+		{"play_rankings", `SELECT COUNT(1) FROM play_rankings WHERE user_id = ?`, []any{temp.ID}},
+	}
+	for _, c := range checks {
+		var n int
+		if err := db.QueryRow(c.query, c.args...).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", c.name, err)
+		}
+		if n != 0 {
+			t.Fatalf("%s still has %d rows for deleted user", c.name, n)
+		}
 	}
 }

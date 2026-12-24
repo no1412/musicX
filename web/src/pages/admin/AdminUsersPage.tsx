@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Camera, Check, Library as LibraryIcon, Pencil, RotateCcw, Shield, ShieldOff, UserPlus, Users as UsersIcon } from 'lucide-react'
-import { errorMessage, get, patch, post } from '../../lib/api'
+import { AlertTriangle, Camera, Check, Library as LibraryIcon, Pencil, RotateCcw, Shield, ShieldOff, Trash2, UserPlus, Users as UsersIcon } from 'lucide-react'
+import { del, errorMessage, get, patch, post } from '../../lib/api'
 import { fileToAvatarDataUrl } from '../../lib/avatar'
 import type { Library, User } from '../../lib/types'
 import { useMe } from '../../hooks/useAuth'
 import { useUI } from '../../stores/ui'
-import { EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../../components/ui'
+import { ConfirmDialog, EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../../components/ui'
 import { UserAvatar } from '../../components/UserAvatar'
 
 type ModalState = { mode: 'create' } | { mode: 'edit'; user: User } | null
@@ -38,6 +38,7 @@ export function AdminUsersPage() {
   const [avatar, setAvatar] = useState('')
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [formError, setFormError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const avatarInputRef = useRef<HTMLInputElement>(null)
 
   const users = useQuery({
@@ -91,6 +92,21 @@ export function AdminUsersPage() {
       if (u.id === myId) void qc.invalidateQueries({ queryKey: ['me'] })
     },
     onError: (err) => setFormError(errorMessage(err)),
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: string) => del<void>(`/admin/users/${encodeURIComponent(id)}`),
+    onSuccess: (_data, id) => {
+      const target = deleteTarget
+      if (target && target.id === id) setDeleteTarget(null)
+      toast(`已删除用户「${target?.display_name || target?.username || ''}」`, 'success')
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'libraries'] })
+    },
+    onError: (err) => {
+      toast(errorMessage(err), 'error')
+      setDeleteTarget(null)
+    },
   })
 
   const openCreate = () => {
@@ -240,10 +256,22 @@ export function AdminUsersPage() {
                   </div>
                   <div className="mt-1.5 text-[11px] text-mute/70">创建于 {new Date(u.created_at).toLocaleDateString('zh-CN')}</div>
                 </div>
-                <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => openEdit(u)}>
-                  <Pencil size={13} />
-                  编辑
-                </button>
+                <div className="flex flex-none flex-col gap-1.5">
+                  <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => openEdit(u)}>
+                    <Pencil size={13} />
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary !px-3 !py-1.5 text-xs hover:!border-rose-500/50 hover:!text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={isSelf || remove.isPending}
+                    title={isSelf ? '不能删除当前登录的账号' : '删除该用户及其所有关联信息'}
+                    onClick={() => setDeleteTarget(u)}
+                  >
+                    <Trash2 size={13} />
+                    删除
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -441,6 +469,30 @@ export function AdminUsersPage() {
           ) : null}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除用户"
+        message={
+          deleteTarget ? (
+            <>
+              确定要删除用户「<span className="font-semibold text-cream">{deleteTarget.display_name || deleteTarget.username}</span>
+              」（@{deleteTarget.username}）吗？该用户的所有歌单、收藏、最近播放记录、播放进度、听歌排行和登录会话都会被永久删除，且无法恢复。
+            </>
+          ) : (
+            ''
+          )
+        }
+        confirmText="永久删除"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => {
+          if (deleteTarget) remove.mutate(deleteTarget.id)
+        }}
+        onClose={() => {
+          if (!remove.isPending) setDeleteTarget(null)
+        }}
+      />
     </div>
   )
 }

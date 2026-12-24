@@ -50,6 +50,13 @@ func (p *ProgressBuffer) Set(userID, trackID string, positionMS int64) {
 	p.mu.Unlock()
 }
 
+// DropUser discards any buffered positions for a deleted account.
+func (p *ProgressBuffer) DropUser(userID string) {
+	p.mu.Lock()
+	delete(p.pending, userID)
+	p.mu.Unlock()
+}
+
 func (p *ProgressBuffer) loop() {
 	defer close(p.done)
 	ticker := time.NewTicker(4 * time.Second)

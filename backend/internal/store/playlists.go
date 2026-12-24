@@ -3,20 +3,26 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 )
 
-const playlistSummarySelect = `SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
-	COUNT(t.id) AS track_count,
-	COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track
-	FROM playlists p
-	LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-	LEFT JOIN tracks t ON t.id = pt.track_id AND t.missing = 0 AND %s`
-
 func scanPlaylistSummary(sc rowScanner) (*PlaylistSummary, error) {
 	var p PlaylistSummary
-	if err := sc.Scan(&p.ID, &p.Name, &p.Description, &p.CreatedAt, &p.UpdatedAt, &p.TrackCount, &p.CoverTrackID); err != nil {
+	var autoCover, chosenCover string
+	var hasImage, chosenPresent int
+	if err := sc.Scan(&p.ID, &p.Name, &p.Description, &p.CreatedAt, &p.UpdatedAt, &p.TrackCount,
+		&autoCover, &chosenCover, &hasImage, &chosenPresent); err != nil {
 		return nil, err
+	}
+	p.CoverSource = "auto"
+	p.CoverTrackID = autoCover
+	if hasImage != 0 {
+		p.CoverSource = "image"
+		p.CoverTrackID = ""
+	} else if chosenCover != "" && chosenPresent != 0 {
+		p.CoverSource = "track"
+		p.CoverTrackID = chosenCover
 	}
 	return &p, nil
 }
@@ -26,7 +32,10 @@ func (s *Store) ListPlaylists(ctx context.Context, a Access, userID string, q st
 	query := `
 	SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
 		COUNT(t.id) AS track_count,
-		COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track
+		COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track,
+		p.cover_track_id AS chosen_cover_track,
+		CASE WHEN p.cover_image != '' THEN 1 ELSE 0 END AS has_cover_image,
+		MAX(CASE WHEN t.id = p.cover_track_id THEN 1 ELSE 0 END) AS chosen_present
 	FROM playlists p
 	LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
 	LEFT JOIN tracks t ON t.id = pt.track_id AND t.missing = 0 AND ` + scope + `
@@ -79,7 +88,10 @@ func (s *Store) ListPlaylistsPage(ctx context.Context, a Access, userID, q strin
 	query := `
 	SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
 		COUNT(t.id) AS track_count,
-		COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track
+		COALESCE(MAX(CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN t.id END), MIN(t.id), '') AS cover_track,
+		p.cover_track_id AS chosen_cover_track,
+		CASE WHEN p.cover_image != '' THEN 1 ELSE 0 END AS has_cover_image,
+		MAX(CASE WHEN t.id = p.cover_track_id THEN 1 ELSE 0 END) AS chosen_present
 	FROM playlists p
 	LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
 	LEFT JOIN tracks t ON t.id = pt.track_id AND t.missing = 0 AND ` + scope + `
@@ -161,7 +173,7 @@ func (s *Store) CreatePlaylist(ctx context.Context, userID, name, description st
 		id, userID, name, strings.TrimSpace(description), now, now); err != nil {
 		return nil, err
 	}
-	return &PlaylistSummary{ID: id, Name: name, Description: strings.TrimSpace(description), TrackCount: 0, CreatedAt: now, UpdatedAt: now}, nil
+	return &PlaylistSummary{ID: id, Name: name, Description: strings.TrimSpace(description), TrackCount: 0, CoverSource: "auto", CreatedAt: now, UpdatedAt: now}, nil
 }
 
 func (s *Store) UpdatePlaylist(ctx context.Context, userID, id, name, description string) (*PlaylistSummary, error) {
@@ -280,7 +292,8 @@ func (s *Store) RemovePlaylistTrack(ctx context.Context, userID, playlistID, tra
 	if _, err := s.write.ExecContext(ctx, `DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?`, playlistID, trackID); err != nil {
 		return err
 	}
-	_, err = s.write.ExecContext(ctx, `UPDATE playlists SET updated_at = ? WHERE id = ?`, NowMS(), playlistID)
+	_, err = s.write.ExecContext(ctx, `UPDATE playlists SET updated_at = ?,
+		cover_track_id = CASE WHEN cover_track_id = ? THEN '' ELSE cover_track_id END WHERE id = ?`, NowMS(), trackID, playlistID)
 	return err
 }
 
@@ -344,6 +357,71 @@ func (s *Store) ReorderPlaylist(ctx context.Context, userID, playlistID string, 
 	return tx.Commit()
 }
 
+// SetPlaylistCover updates a playlist's cover. Provide trackID (a track in the
+// playlist with artwork) or an image data URL; both empty resets to the
+// automatic cover.
+func (s *Store) SetPlaylistCover(ctx context.Context, a Access, userID, playlistID, trackID, image string) (*PlaylistSummary, error) {
+	owned, err := s.playlistOwned(ctx, userID, playlistID)
+	if err != nil {
+		return nil, err
+	}
+	if !owned {
+		return nil, ErrNotFound
+	}
+	if trackID != "" {
+		scope, scopeArgs := accessibleSQL(a, "t")
+		args := make([]any, 0, 2+len(scopeArgs))
+		args = append(args, playlistID, trackID)
+		args = append(args, scopeArgs...)
+		var hasCover int
+		err := s.read.QueryRowContext(ctx, `SELECT CASE WHEN t.cover_path != '' OR t.has_embedded_cover = 1 THEN 1 ELSE 0 END
+			FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+			WHERE pt.playlist_id = ? AND pt.track_id = ? AND t.missing = 0 AND `+scope, args...).Scan(&hasCover)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hasCover == 0 {
+			return nil, invalidf("所选歌曲没有可用的封面海报")
+		}
+	}
+	now := NowMS()
+	var res sql.Result
+	switch {
+	case trackID != "":
+		res, err = s.write.ExecContext(ctx,
+			`UPDATE playlists SET cover_track_id = ?, cover_image = '', updated_at = ? WHERE id = ? AND user_id = ?`,
+			trackID, now, playlistID, userID)
+	case image != "":
+		res, err = s.write.ExecContext(ctx,
+			`UPDATE playlists SET cover_track_id = '', cover_image = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+			image, now, playlistID, userID)
+	default:
+		res, err = s.write.ExecContext(ctx,
+			`UPDATE playlists SET cover_track_id = '', cover_image = '', updated_at = ? WHERE id = ? AND user_id = ?`,
+			now, playlistID, userID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.playlistSummary(ctx, a, userID, playlistID)
+}
+
+// GetPlaylistCoverImage returns the stored uploaded cover data URL, if any.
+func (s *Store) GetPlaylistCoverImage(ctx context.Context, userID, playlistID string) (string, error) {
+	var image string
+	err := s.read.QueryRowContext(ctx, `SELECT cover_image FROM playlists WHERE id = ? AND user_id = ?`, playlistID, userID).Scan(&image)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return image, err
+}
+
 // --- favorites & playback positions ---
 
 func (s *Store) AddFavorite(ctx context.Context, a Access, userID, trackID string) error {
@@ -381,7 +459,8 @@ func (s *Store) ListProgressTracks(ctx context.Context, a Access, userID string,
 	return s.collectTracks(ctx, query, args...)
 }
 
-// ClearHistory removes all play history for a user.
+// ClearHistory removes the user's recent play list. All-time ranking stats in
+// play_rankings are intentionally kept.
 func (s *Store) ClearHistory(ctx context.Context, userID string) error {
 	_, err := s.write.ExecContext(ctx, `DELETE FROM play_history WHERE user_id = ?`, userID)
 	return err

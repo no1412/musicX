@@ -273,6 +273,7 @@ export function Cover({
   size = 300,
   className = '',
   rounded = 'rounded-xl',
+  version,
 }: {
   kind: CoverKind
   id?: string
@@ -280,11 +281,13 @@ export function Cover({
   size?: number
   className?: string
   rounded?: string
+  /** Optional cache-busting version (e.g. playlist updated_at) so cover edits refresh immediately. */
+  version?: string | number
 }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     setFailed(false)
-  }, [id])
+  }, [id, version])
 
   if (!id || failed) {
     const initials = (label || 'M').trim().slice(0, 2).toUpperCase()
@@ -301,7 +304,7 @@ export function Cover({
   }
   return (
     <img
-      src={coverUrl(kind, id, size)}
+      src={coverUrl(kind, id, size, version)}
       alt={label}
       loading="lazy"
       draggable={false}

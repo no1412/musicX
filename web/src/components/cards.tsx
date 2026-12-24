@@ -107,7 +107,7 @@ export function PlaylistCard({ playlist }: { playlist: PlaylistSummary }) {
   return (
     <Link to={`/playlists/${playlist.id}`} className="group block min-w-0">
       <div className="relative overflow-hidden rounded-xl">
-        <Cover kind="playlist" id={playlist.id} label={playlist.name} size={400} className="aspect-square w-full transition duration-500 group-hover:scale-[1.04]" rounded="rounded-xl" />
+        <Cover kind="playlist" id={playlist.id} label={playlist.name} size={400} version={playlist.updated_at} className="aspect-square w-full transition duration-500 group-hover:scale-[1.04]" rounded="rounded-xl" />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
           <ListMusic size={12} />
