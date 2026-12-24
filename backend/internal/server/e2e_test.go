@@ -1662,25 +1662,14 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	sharedLib := decodeBody[store.Library](t, admin.mustStatus(http.StatusCreated, "POST", "/admin/libraries", map[string]any{
 		"name": "共享库", "root_path": sharedDir, "grant_all_users": true, "scan_frequency": "30m",
 	}))
-	if sharedLib.ScanFrequency != "30m" {
-		t.Fatalf("shared library scan_frequency = %q, want 30m", sharedLib.ScanFrequency)
+	if sharedLib.ScanFrequency != "30m" || !sharedLib.GrantAllUsers {
+		t.Fatalf("shared library = %+v, want scan_frequency 30m and grant_all_users", sharedLib)
 	}
 	users := getJSON[apiList[store.User]](t, admin, "/admin/users")
 	for _, u := range users.Items {
-		has := false
 		for _, id := range u.LibraryIDs {
 			if id == sharedLib.ID {
-				has = true
-			}
-		}
-		switch u.Username {
-		case "alice", "bob":
-			if !has {
-				t.Fatalf("%s should have been granted the shared library, got %v", u.Username, u.LibraryIDs)
-			}
-		case "admin":
-			if has {
-				t.Fatalf("admin library_users row should not be created for grant_all_users: %v", u.LibraryIDs)
+				t.Fatalf("grant_all_users must not create library_users rows, got %s -> %v", u.Username, u.LibraryIDs)
 			}
 		}
 	}
@@ -1690,13 +1679,20 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	if me := e.bob.me(); len(me.Libraries) != 1 || me.Libraries[0].ID != sharedLib.ID || me.Libraries[0].RootPath != "" {
 		t.Fatalf("bob libraries after shared grant = %+v", me.Libraries)
 	}
+	// Ordinary users created after the library is opened can see it without explicit grants.
+	createUser(t, admin, "future", "Future", "future12345", "user", nil)
+	futureClient := newClient(t, e.env)
+	futureClient.login("future", "future12345")
+	if me := futureClient.me(); len(me.Libraries) != 1 || me.Libraries[0].ID != sharedLib.ID || me.Libraries[0].RootPath != "" {
+		t.Fatalf("future ordinary user libraries = %+v, want shared library only", me.Libraries)
+	}
 
-	// Existing libraries can grant/revoke all ordinary users from the library editor.
+	// Existing libraries can toggle public visibility for all ordinary users from the editor.
 	grantedExtra := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{
 		"grant_all_users": true,
 	}))
-	if len(grantedExtra.UserIDs) != 2 {
-		t.Fatalf("extra library grants after grant_all_users = %v", grantedExtra.UserIDs)
+	if !grantedExtra.GrantAllUsers || len(grantedExtra.UserIDs) != 0 {
+		t.Fatalf("extra library after grant_all_users = %+v", grantedExtra)
 	}
 	if me := alice.me(); len(me.Libraries) != 3 {
 		t.Fatalf("alice libraries after extra grant = %+v", me.Libraries)
@@ -1704,12 +1700,29 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	revokedExtra := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{
 		"grant_all_users": false,
 	}))
-	if len(revokedExtra.UserIDs) != 0 {
-		t.Fatalf("extra library grants after revoke = %v", revokedExtra.UserIDs)
+	if revokedExtra.GrantAllUsers || len(revokedExtra.UserIDs) != 0 {
+		t.Fatalf("extra library after revoking grant_all_users = %+v", revokedExtra)
 	}
 	if me := alice.me(); len(me.Libraries) != 2 {
 		t.Fatalf("alice libraries after extra revoke = %+v", me.Libraries)
 	}
+
+	// Public libraries expose their tracks to ordinary users without per-user grants.
+	publicHidden := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+e.libPriv.ID, map[string]any{
+		"grant_all_users": true,
+	}))
+	if !publicHidden.GrantAllUsers || len(publicHidden.UserIDs) != 0 {
+		t.Fatalf("private library after public toggle = %+v", publicHidden)
+	}
+	if page := e.bob.listTracks(""); page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != e.secret.ID {
+		t.Fatalf("bob tracks after public toggle = %+v, want only Secret Song", page)
+	}
+	e.bob.mustStatus(http.StatusOK, "GET", "/tracks/"+e.secret.ID, nil)
+	admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+e.libPriv.ID, map[string]any{"grant_all_users": false})
+	if page := e.bob.listTracks(""); page.Total != 0 {
+		t.Fatalf("bob tracks after public revoke = %+v, want 0", page)
+	}
+	e.bob.expectError(http.StatusNotFound, "not_found", "GET", "/tracks/"+e.secret.ID, nil)
 
 	// One-click scan-all queues every library and processes them sequentially.
 	alice.expectError(http.StatusForbidden, "forbidden", "POST", "/admin/libraries/scan-all", nil)
@@ -1758,7 +1771,7 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	if len(libs.Items) != 1 || libs.Items[0].ID != e.libMain.ID || libs.Items[0].TrackCount != 6 {
 		t.Fatalf("libraries after deleting private library = %+v", libs.Items)
 	}
-	if users := getJSON[apiList[store.User]](t, admin, "/admin/users"); len(users.Items) != 3 {
-		t.Fatalf("users = %d, want 3", len(users.Items))
+	if users := getJSON[apiList[store.User]](t, admin, "/admin/users"); len(users.Items) != 4 {
+		t.Fatalf("users = %d, want 4", len(users.Items))
 	}
 }

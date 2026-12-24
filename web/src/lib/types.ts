@@ -25,6 +25,8 @@ export interface Library {
   updated_at: number
   scanning: boolean
   scan_frequency: ScanFrequency
+  /** When true every ordinary user (including users created later) can access this library without a per-user grant. */
+  grant_all_users?: boolean
 }
 
 export interface Track {

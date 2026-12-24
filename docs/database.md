@@ -2,7 +2,7 @@
 
 数据库使用 SQLite（`STRICT` 表、WAL 模式），时间戳统一为 UTC Unix 毫秒（`INTEGER`）。SQLite 不支持 MySQL 风格的列级 `COMMENT` 语法，因此表与字段备注保存在：
 
-- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`、`004_user_avatar.sql`）；
+- 迁移文件 [`backend/internal/store/migrations/`](../backend/internal/store/migrations/) 的建表 SQL 行内注释中（`001_init.sql`、`002_probe_version.sql`、`002_settings.sql`、`003_library_scan_frequency.sql`、`004_user_avatar.sql`、`005_library_grant_all_users.sql`）；
 - 本文档维护的完整数据字典。
 
 > 说明：已上线的数据库不会重新执行旧迁移；字段备注属于文档与 Schema 源码层面的说明，不影响已有数据。
@@ -13,8 +13,8 @@
 | --- | --- |
 | `users` | 用户账号与权限角色 |
 | `sessions` | 登录会话 |
-| `libraries` | 媒体库（只读音乐目录）与自动扫描频率 |
-| `library_users` | 媒体库对普通用户的授权关系 |
+| `libraries` | 媒体库（只读音乐目录）、自动扫描频率与普通用户可见设置 |
+| `library_users` | 媒体库对普通用户的显式授权关系 |
 | `artists` | 歌手 |
 | `albums` | 专辑 |
 | `tracks` | 歌曲元数据与音频参数 |
@@ -65,10 +65,11 @@
 | `name` | TEXT | NOT NULL | 媒体库名称 |
 | `root_path` | TEXT | NOT NULL, UNIQUE | 服务器上的媒体根目录绝对路径（只读挂载） |
 | `scan_frequency` | TEXT | NOT NULL, DEFAULT `'off'` | 自动扫描频率（迁移 003 新增）：`off` 不启用 / `realtime` 实时监听 / `30m` / `6h` / `12h` / `24h` |
+| `grant_all_users` | INTEGER | NOT NULL, DEFAULT `0` | 是否授权给所有普通用户（迁移 005 新增）：`1` 所有普通用户（含之后新建用户）无需单独授权即可访问；`0` 仅管理员与显式授权用户可见 |
 | `created_at` | INTEGER | NOT NULL | 创建时间（Unix 毫秒） |
 | `updated_at` | INTEGER | NOT NULL | 最后更新时间（Unix 毫秒） |
 
-### library_users — 媒体库授权
+### library_users — 媒体库显式授权
 
 | 字段 | 类型 | 约束/默认值 | 备注 |
 | --- | --- | --- | --- |

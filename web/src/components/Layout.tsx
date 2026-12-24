@@ -238,10 +238,15 @@ export function Layout() {
     setSidebarOpen(false)
   }, [location.pathname, setSidebarOpen])
 
+  // Restore the last queue/current track for this account after a refresh or re-login.
+  useEffect(() => {
+    if (user?.id) usePlayer.getState().hydrateForUser(user.id)
+  }, [user?.id])
+
   const logout = useMutation({
     mutationFn: () => post<void>('/auth/logout'),
     onSuccess: () => {
-      usePlayer.getState().stopAndClear()
+      usePlayer.getState().suspend()
       qc.clear()
       qc.setQueryData(['me'], null)
       navigate('/login', { replace: true })

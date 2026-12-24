@@ -57,19 +57,10 @@ func (s *Server) handleAdminCreateLibrary(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if req.GrantAllUsers {
-		users, err := s.store.ListUsers(r.Context())
+		lib, err = s.store.SetLibraryGrantAllUsers(r.Context(), lib.ID, true)
 		if err != nil {
 			s.writeStoreError(w, err)
 			return
-		}
-		for _, u := range users {
-			if u.Role == "admin" {
-				continue
-			}
-			ids := append(append([]string{}, u.LibraryIDs...), lib.ID)
-			if err := s.store.SetUserLibraries(r.Context(), u.ID, ids); err != nil {
-				s.log.Warn("grant library to user failed", "user", u.Username, "error", err)
-			}
 		}
 	}
 	s.log.Info("library created", "library", lib.Name, "root", lib.RootPath, "scan_frequency", lib.ScanFrequency)
@@ -118,7 +109,7 @@ func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if req.GrantAllUsers != nil {
-		lib, err = s.store.SetLibraryAllUsers(r.Context(), id, *req.GrantAllUsers)
+		lib, err = s.store.SetLibraryGrantAllUsers(r.Context(), id, *req.GrantAllUsers)
 		if err != nil {
 			s.writeStoreError(w, err)
 			return

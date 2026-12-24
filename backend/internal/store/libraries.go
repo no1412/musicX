@@ -50,11 +50,12 @@ func accessibleSQL(a Access, alias string) (string, []any) {
 	if a.IsAdmin {
 		return "1 = 1", nil
 	}
-	return alias + ".library_id IN (SELECT library_id FROM library_users WHERE user_id = ?)", []any{a.UserID}
+	return "(" + alias + ".library_id IN (SELECT id FROM libraries WHERE grant_all_users = 1) OR " +
+		alias + ".library_id IN (SELECT library_id FROM library_users WHERE user_id = ?))", []any{a.UserID}
 }
 
 func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT l.id, l.name, l.root_path, l.created_at, l.updated_at, l.scan_frequency,
+	rows, err := s.read.QueryContext(ctx, `SELECT l.id, l.name, l.root_path, l.created_at, l.updated_at, l.scan_frequency, l.grant_all_users,
 		(SELECT COUNT(1) FROM tracks t WHERE t.library_id = l.id AND t.missing = 0)
 		FROM libraries l ORDER BY l.created_at ASC`)
 	if err != nil {
@@ -65,9 +66,11 @@ func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
 	index := map[string]int{}
 	for rows.Next() {
 		var l Library
-		if err := rows.Scan(&l.ID, &l.Name, &l.RootPath, &l.CreatedAt, &l.UpdatedAt, &l.ScanFrequency, &l.TrackCount); err != nil {
+		var grantAll int
+		if err := rows.Scan(&l.ID, &l.Name, &l.RootPath, &l.CreatedAt, &l.UpdatedAt, &l.ScanFrequency, &grantAll, &l.TrackCount); err != nil {
 			return nil, err
 		}
+		l.GrantAllUsers = grantAll != 0
 		l.UserIDs = []string{}
 		index[l.ID] = len(libs)
 		libs = append(libs, l)
@@ -207,36 +210,19 @@ func (s *Store) UpdateLibrary(ctx context.Context, id, name string) (*Library, e
 	return s.GetLibrary(ctx, id)
 }
 
-// SetLibraryAllUsers grants or revokes a library for every non-admin user.
-func (s *Store) SetLibraryAllUsers(ctx context.Context, id string, grant bool) (*Library, error) {
-	tx, err := s.write.BeginTx(ctx, nil)
+// SetLibraryGrantAllUsers toggles whether every ordinary user (including users
+// created later) can access the library without an explicit grant.
+func (s *Store) SetLibraryGrantAllUsers(ctx context.Context, id string, grant bool) (*Library, error) {
+	value := 0
+	if grant {
+		value = 1
+	}
+	res, err := s.write.ExecContext(ctx, `UPDATE libraries SET grant_all_users = ?, updated_at = ? WHERE id = ?`, value, NowMS(), id)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM libraries WHERE id = ?`, id).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if exists == 0 {
+	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrNotFound
-	}
-	if grant {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO library_users(library_id, user_id, created_at)
-			SELECT ?, id, ? FROM users WHERE role != 'admin'`, id, NowMS()); err != nil {
-			return nil, err
-		}
-	} else {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM library_users WHERE library_id = ?
-			AND user_id IN (SELECT id FROM users WHERE role != 'admin')`, id); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET updated_at = ? WHERE id = ?`, NowMS(), id); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
 	}
 	return s.GetLibrary(ctx, id)
 }
@@ -288,7 +274,9 @@ func (s *Store) CanAccessLibrary(ctx context.Context, a Access, libraryID string
 		return ok > 0, err
 	}
 	var ok int
-	err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM library_users lu JOIN libraries l ON l.id = lu.library_id
-		WHERE lu.library_id = ? AND lu.user_id = ?`, libraryID, a.UserID).Scan(&ok)
+	err := s.read.QueryRowContext(ctx, `SELECT COUNT(1) FROM libraries l
+		WHERE l.id = ? AND (l.grant_all_users = 1 OR EXISTS (
+			SELECT 1 FROM library_users lu WHERE lu.library_id = l.id AND lu.user_id = ?
+		))`, libraryID, a.UserID).Scan(&ok)
 	return ok > 0, err
 }

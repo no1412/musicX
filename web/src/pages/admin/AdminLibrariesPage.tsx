@@ -128,8 +128,8 @@ function LibraryRow({
   const [name, setName] = useState(lib.name)
   const [freq, setFreq] = useState<ScanFrequency>(lib.scan_frequency ?? 'off')
   const grantRef = useRef<HTMLInputElement>(null)
-  const allGranted = ordinaryUsers > 0 && grantedUsers >= ordinaryUsers
-  const partialGrant = grantedUsers > 0 && !allGranted
+  const publicVisible = Boolean(lib.grant_all_users)
+  const partialGrant = !publicVisible && grantedUsers > 0 && grantedUsers < ordinaryUsers
 
   useEffect(() => {
     setName(lib.name)
@@ -202,13 +202,15 @@ function LibraryRow({
             </span>
             <span>添加于 {formatDateTime(lib.created_at)}</span>
             <span>
-              {ordinaryUsers === 0
-                ? '还没有普通用户账号'
-                : grantedUsers === 0
-                  ? '仅管理员可用'
-                  : allGranted
-                    ? `已授权全部 ${ordinaryUsers} 位普通用户`
-                    : `已授权 ${grantedUsers} / ${ordinaryUsers} 位普通用户`}
+              {publicVisible
+                ? '所有普通用户可见（无需单独授权）'
+                : ordinaryUsers === 0
+                  ? '还没有普通用户账号'
+                  : grantedUsers === 0
+                    ? '仅管理员可用'
+                    : grantedUsers >= ordinaryUsers
+                      ? `已单独授权全部 ${ordinaryUsers} 位普通用户`
+                      : `已单独授权 ${grantedUsers} / ${ordinaryUsers} 位普通用户`}
             </span>
           </div>
         </div>
@@ -217,21 +219,21 @@ function LibraryRow({
       <div className="flex flex-wrap items-center gap-2 pl-[52px] lg:flex-none lg:pl-0">
         <label
           className="flex items-center gap-2 text-xs text-mute"
-          title={ordinaryUsers === 0 ? '还没有普通用户账号，请先在用户管理中创建' : '勾选后授权给所有普通用户；也可以在用户管理中单独分配'}
+          title="勾选后所有普通用户（包括之后新建的用户）无需单独授权即可访问此媒体库"
         >
           <input
             ref={grantRef}
             type="checkbox"
             className="h-4 w-4 accent-amber-500"
-            checked={allGranted}
-            disabled={saving || ordinaryUsers === 0}
-            aria-label={`「${lib.name}」是否对所有普通用户可用`}
+            checked={publicVisible}
+            disabled={saving}
+            aria-label={`「${lib.name}」是否对普通用户可见`}
             onChange={(e) => {
               const next = e.target.checked
               void onSaveGrantAll(next)
             }}
           />
-          <span className="whitespace-nowrap">普通用户可用</span>
+          <span className="whitespace-nowrap">普通用户可见</span>
         </label>
         <label className="flex items-center gap-2 text-xs text-mute">
           <span className="whitespace-nowrap">自动扫描</span>
@@ -377,7 +379,7 @@ export function AdminLibrariesPage() {
     onSuccess: (lib, vars) => {
       if (vars.grant_all_users !== undefined) {
         toast(
-          vars.grant_all_users ? `「${lib.name}」已授权给所有普通用户` : `已取消「${lib.name}」的普通用户授权`,
+          vars.grant_all_users ? `「${lib.name}」已授权给普通用户（无需单独授权）` : `已取消「${lib.name}」的普通用户可见授权`,
           'success',
         )
       } else if (vars.scan_frequency !== undefined) {
@@ -660,8 +662,8 @@ export function AdminLibrariesPage() {
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-700/70 bg-ink-900/50 px-3.5 py-3">
             <input type="checkbox" checked={grantAll} onChange={(e) => setGrantAll(e.target.checked)} className="mt-0.5 h-4 w-4 accent-amber-500" />
             <span className="text-sm text-sand">
-              <span className="block font-medium text-cream">授权给所有现有普通用户</span>
-              <span className="mt-0.5 block text-xs text-mute">不勾选时，新建的媒体库只有管理员可见，可在「设置 → 用户管理」中单独授权。</span>
+              <span className="block font-medium text-cream">授权给普通用户</span>
+              <span className="mt-0.5 block text-xs text-mute">勾选后，所有普通用户（包括之后新建的普通用户）无需单独授权即可访问此媒体库；不勾选时仅管理员可用，可在「设置 → 用户管理」中按用户授权。</span>
             </span>
           </label>
           {formError ? (

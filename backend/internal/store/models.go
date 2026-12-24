@@ -30,6 +30,7 @@ type Library struct {
 	UpdatedAt     int64    `json:"updated_at"`
 	Scanning      bool     `json:"scanning"`
 	ScanFrequency string   `json:"scan_frequency"`
+	GrantAllUsers bool     `json:"grant_all_users"`
 }
 
 type Track struct {

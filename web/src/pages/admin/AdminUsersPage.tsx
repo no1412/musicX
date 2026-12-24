@@ -50,7 +50,7 @@ export function AdminUsersPage() {
     queryFn: () => get<{ items: Library[] }>('/admin/libraries'),
   })
 
-  const libraryMap = new Map((libraries.data?.items ?? []).map((l) => [l.id, l.name]))
+  const libraryById = new Map((libraries.data?.items ?? []).map((l) => [l.id, l]))
 
   const create = useMutation({
     mutationFn: () =>
@@ -166,6 +166,9 @@ export function AdminUsersPage() {
   const pending = create.isPending || update.isPending || avatarUploading
   const list = users.data?.items ?? []
   const libs = libraries.data?.items ?? []
+  const publicLibs = libs.filter((l) => l.grant_all_users)
+  const selectableLibs = libs.filter((l) => !l.grant_all_users)
+  const allSelectableChosen = selectableLibs.length > 0 && selectableLibs.every((l) => selectedLibs.includes(l.id))
 
   return (
     <div>
@@ -190,7 +193,9 @@ export function AdminUsersPage() {
         <div className="grid gap-3 lg:grid-cols-2">
           {list.map((u) => {
             const isSelf = u.id === myId
-            const grants = u.library_ids ?? []
+            const explicit = u.library_ids ?? []
+            const effectiveIds =
+              u.role === 'admin' ? [] : Array.from(new Set([...explicit, ...publicLibs.map((l) => l.id)]))
             return (
               <div key={u.id} className={`card flex items-start gap-3.5 p-4 ${u.disabled ? 'opacity-70' : ''}`}>
                 <UserAvatar user={u} className="h-11 w-11" />
@@ -211,15 +216,25 @@ export function AdminUsersPage() {
                     <LibraryIcon size={13} className="mt-0.5 flex-none text-mute/80" />
                     {u.role === 'admin' ? (
                       <span>可访问全部媒体库（管理员）</span>
-                    ) : grants.length === 0 ? (
+                    ) : effectiveIds.length === 0 ? (
                       <span className="text-amber-300/80">尚未分配任何媒体库</span>
                     ) : (
                       <span className="flex flex-wrap gap-1">
-                        {grants.map((id) => (
-                          <span key={id} className="rounded-md bg-ink-800 px-1.5 py-0.5 text-sand">
-                            {libraryMap.get(id) ?? '已删除的媒体库'}
-                          </span>
-                        ))}
+                        {effectiveIds.map((id) => {
+                          const lib = libraryById.get(id)
+                          const isPublic = Boolean(lib?.grant_all_users)
+                          return (
+                            <span
+                              key={id}
+                              className={`rounded-md px-1.5 py-0.5 ${
+                                isPublic ? 'bg-emerald-500/10 text-emerald-200' : 'bg-ink-800 text-sand'
+                              }`}
+                            >
+                              {lib?.name ?? '已删除的媒体库'}
+                              {isPublic ? <span className="ml-1 text-[10px] opacity-80">普通用户可见</span> : null}
+                            </span>
+                          )
+                        })}
                       </span>
                     )}
                   </div>
@@ -345,13 +360,19 @@ export function AdminUsersPage() {
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="label !mb-0">媒体库权限</span>
-                {role === 'user' && libs.length > 0 ? (
+                {role === 'user' && selectableLibs.length > 0 ? (
                   <button
                     type="button"
                     className="text-xs text-amber-300 transition hover:text-amber-200"
-                    onClick={() => setSelectedLibs(selectedLibs.length === libs.length ? [] : libs.map((l) => l.id))}
+                    onClick={() =>
+                      setSelectedLibs(
+                        allSelectableChosen
+                          ? selectedLibs.filter((id) => !selectableLibs.some((l) => l.id === id))
+                          : Array.from(new Set([...selectedLibs, ...selectableLibs.map((l) => l.id)])),
+                      )
+                    }
                   >
-                    {selectedLibs.length === libs.length ? '清空选择' : '全选'}
+                    {allSelectableChosen ? '清空选择' : '全选'}
                   </button>
                 ) : null}
               </div>
@@ -366,18 +387,33 @@ export function AdminUsersPage() {
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {libs.map((l) => {
-                    const checked = selectedLibs.includes(l.id)
+                    const isPublic = Boolean(l.grant_all_users)
+                    const checked = isPublic || selectedLibs.includes(l.id)
                     return (
                       <label
                         key={l.id}
-                        className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
-                          checked ? 'border-amber-500/50 bg-amber-500/10' : 'border-ink-700 bg-ink-900/50 hover:border-ink-500'
+                        className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
+                          isPublic
+                            ? 'cursor-default border-emerald-500/30 bg-emerald-500/5'
+                            : checked
+                              ? 'cursor-pointer border-amber-500/50 bg-amber-500/10'
+                              : 'cursor-pointer border-ink-700 bg-ink-900/50 hover:border-ink-500'
                         }`}
                       >
-                        <input type="checkbox" checked={checked} onChange={() => toggleLib(l.id)} className="h-4 w-4 accent-amber-500" />
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isPublic}
+                          onChange={() => {
+                            if (!isPublic) toggleLib(l.id)
+                          }}
+                          className="h-4 w-4 accent-amber-500"
+                        />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-cream">{l.name}</span>
-                          <span className="block text-[11px] text-mute">{l.track_count} 首歌曲</span>
+                          <span className="block text-[11px] text-mute">
+                            {isPublic ? '所有普通用户可见，无需单独授权' : `${l.track_count} 首歌曲`}
+                          </span>
                         </span>
                       </label>
                     )

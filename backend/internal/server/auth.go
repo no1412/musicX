@@ -329,6 +329,10 @@ func (s *Server) accessibleLibraries(ctx context.Context, u *store.User) ([]stor
 	}
 	out := make([]store.Library, 0, len(libs))
 	for _, l := range libs {
+		if l.GrantAllUsers {
+			out = append(out, l)
+			continue
+		}
 		for _, uid := range l.UserIDs {
 			if uid == u.ID {
 				out = append(out, l)

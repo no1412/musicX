@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Compass } from 'lucide-react'
 import { useAuthStatus, useMe } from './hooks/useAuth'
+import { usePlayer } from './stores/player'
 import { Layout } from './components/Layout'
 import { FullScreenLoader } from './components/ui'
 import { LoginPage, SetupPage } from './pages/LoginPage'
@@ -52,6 +53,7 @@ export default function App() {
   // guarded routes bounce back to the login screen.
   useEffect(() => {
     const onUnauthorized = () => {
+      usePlayer.getState().suspend()
       qc.setQueryData(['me'], null)
       void qc.invalidateQueries({ queryKey: ['me'] })
     }

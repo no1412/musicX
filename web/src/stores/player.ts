@@ -58,12 +58,18 @@ interface PlayerState {
   removeFromQueue: (index: number) => void
   clearQueue: () => void
   stopAndClear: () => void
+  /** Restores the previous queue and current track for the signed-in user from local storage. */
+  hydrateForUser: (userId: string) => void
+  /** Saves the queue snapshot for the current user, then stops playback and clears the in-memory player. */
+  suspend: () => void
   setBitrate: (kbps: number) => void
   replaceTrack: (track: Track) => void
 }
 
 const VOLUME_KEY = 'musicx:volume'
 const BITRATE_KEY = 'musicx:transcode-bitrate'
+const PLAYER_SNAPSHOT_PREFIX = 'musicx:player-state:v1:'
+const PLAYER_SAVE_DELAY_MS = 2000
 const VALID_BITRATES = [128, 192, 256, 320]
 const RANDOM_PAGE_SIZE = 50
 
@@ -122,6 +128,19 @@ interface LazyListState {
   exhausted: boolean
 }
 
+interface StoredPlayerSnapshot {
+  version: 1
+  queue: Track[]
+  originalQueue: Track[] | null
+  index: number
+  shuffle: boolean
+  repeat: RepeatMode
+  currentTime: number
+  lazyTotal: number | null
+  lazyRandom: LazyRandomState | null
+  lazyList: LazyListState | null
+}
+
 let lazyRandom: LazyRandomState | null = null
 let lazyList: LazyListState | null = null
 let lazyPromise: Promise<number> | null = null
@@ -129,6 +148,11 @@ let lazyGeneration = 0
 let lazyRetryAfter = 0
 let lastRandomFirstId: string | null = null
 let advanceBusy = false
+
+// --- local persistence of the last queue / current track (per user) ---
+let activeUserId: string | null = null
+let persistTimer: number | null = null
+let suppressPersist = false
 
 function clearLazy() {
   lazyGeneration++
@@ -297,6 +321,17 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (!t) return
     const dur = s.duration > 0 ? s.duration : Math.max(0, sec)
     const target = Math.min(Math.max(0, sec), dur)
+    if (!s.sourceMode) {
+      // Restored (not yet loaded) track: just move the saved position until playback starts.
+      const updated = { ...t, progress_ms: Math.round(target * 1000) }
+      set({
+        current: updated,
+        queue: s.queue.map((item) => (item.id === t.id ? updated : item)),
+        originalQueue: s.originalQueue ? s.originalQueue.map((item) => (item.id === t.id ? updated : item)) : null,
+        currentTime: target,
+      })
+      return
+    }
     if (s.sourceMode === 'native') {
       const a = getAudio()
       try {
@@ -439,6 +474,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     stopAndReset()
   },
 
+  hydrateForUser: (userId) => hydratePlayer(userId),
+
+  suspend: () => suspendPlayer(),
+
   setBitrate: (kbps) => {
     const value = kbps === 0 || VALID_BITRATES.includes(kbps) ? kbps : 0
     try {
@@ -493,10 +532,9 @@ function flushCurrent(completed = false) {
   sendProgress(t.id, posMs)
 }
 
-function stopAndReset() {
+function resetEngineState() {
   playToken++
   wantPlay = false
-  flushCurrent()
   clearLazy()
   const a = audio
   if (a) {
@@ -506,6 +544,10 @@ function stopAndReset() {
   }
   transcodeStart = 0
   pendingStart = 0
+  fallbackTried = false
+  playedReported = false
+  lastProgressSentAt = 0
+  lastProgressSentPos = -1
   usePlayer.setState({
     queue: [],
     originalQueue: null,
@@ -522,6 +564,263 @@ function stopAndReset() {
     lazyLoading: false,
   })
   updateMediaSession(null)
+}
+
+function stopAndReset() {
+  flushCurrent()
+  resetEngineState()
+}
+
+// --- per-user queue snapshot persistence ---
+
+function snapshotKey(userId: string): string {
+  return PLAYER_SNAPSHOT_PREFIX + userId
+}
+
+function sanitizeStoredTrack(value: unknown): Track | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<Track>
+  if (typeof raw.id !== 'string' || typeof raw.title !== 'string') return null
+  const number = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+  return {
+    ...(raw as Track),
+    id: raw.id,
+    title: raw.title,
+    library_id: typeof raw.library_id === 'string' ? raw.library_id : '',
+    artist_display: typeof raw.artist_display === 'string' ? raw.artist_display : '',
+    artists: Array.isArray(raw.artists) ? raw.artists.filter((x): x is string => typeof x === 'string') : [],
+    artist_ids: Array.isArray(raw.artist_ids) ? raw.artist_ids.filter((x): x is string => typeof x === 'string') : [],
+    album_id: typeof raw.album_id === 'string' ? raw.album_id : '',
+    album_title: typeof raw.album_title === 'string' ? raw.album_title : '',
+    album_artist: typeof raw.album_artist === 'string' ? raw.album_artist : '',
+    disc_no: number(raw.disc_no, 1),
+    track_no: number(raw.track_no),
+    year: number(raw.year),
+    duration_ms: number(raw.duration_ms),
+    bitrate: number(raw.bitrate),
+    sample_rate: number(raw.sample_rate),
+    bit_depth: number(raw.bit_depth),
+    channels: number(raw.channels),
+    format: typeof raw.format === 'string' ? raw.format : '',
+    codec: typeof raw.codec === 'string' ? raw.codec : '',
+    genre: typeof raw.genre === 'string' ? raw.genre : '',
+    has_cover: Boolean(raw.has_cover),
+    is_favorite: Boolean(raw.is_favorite),
+    progress_ms: number(raw.progress_ms),
+    created_at: number(raw.created_at),
+    updated_at: number(raw.updated_at),
+  }
+}
+
+function parseLazyRandomState(value: unknown): LazyRandomState | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Partial<LazyRandomState>
+  if (
+    typeof v.seed !== 'number' ||
+    !Number.isFinite(v.seed) ||
+    typeof v.nextPage !== 'number' ||
+    typeof v.pageSize !== 'number' ||
+    typeof v.total !== 'number' ||
+    !Array.isArray(v.exclude)
+  ) {
+    return null
+  }
+  return {
+    seed: v.seed,
+    nextPage: Math.max(1, Math.trunc(v.nextPage)),
+    pageSize: Math.max(1, Math.trunc(v.pageSize)),
+    total: Math.max(0, Math.trunc(v.total)),
+    exclude: v.exclude.filter((x): x is string => typeof x === 'string'),
+    exhausted: Boolean(v.exhausted),
+  }
+}
+
+function parseLazyListState(value: unknown): LazyListState | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Partial<LazyListState>
+  if (
+    typeof v.sort !== 'string' ||
+    typeof v.q !== 'string' ||
+    typeof v.pageSize !== 'number' ||
+    typeof v.nextPage !== 'number' ||
+    typeof v.total !== 'number'
+  ) {
+    return null
+  }
+  return {
+    sort: v.sort,
+    q: v.q,
+    pageSize: Math.max(1, Math.trunc(v.pageSize)),
+    nextPage: Math.max(1, Math.trunc(v.nextPage)),
+    total: Math.max(0, Math.trunc(v.total)),
+    exhausted: Boolean(v.exhausted),
+  }
+}
+
+function readSnapshot(userId: string): StoredPlayerSnapshot | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(snapshotKey(userId))
+    if (!raw) return null
+    const data = JSON.parse(raw) as Partial<StoredPlayerSnapshot>
+    if (!data || data.version !== 1 || !Array.isArray(data.queue)) return null
+    const queue = (data.queue as unknown[]).map(sanitizeStoredTrack).filter((t): t is Track => t !== null)
+    if (!queue.length) return null
+    let index = typeof data.index === 'number' && Number.isFinite(data.index) ? Math.trunc(data.index) : 0
+    index = Math.min(Math.max(0, index), queue.length - 1)
+    const shuffle = Boolean(data.shuffle)
+    let originalQueue: Track[] | null = null
+    if (shuffle && Array.isArray(data.originalQueue)) {
+      const parsed = (data.originalQueue as unknown[]).map(sanitizeStoredTrack).filter((t): t is Track => t !== null)
+      if (parsed.length) originalQueue = parsed
+    }
+    const lazyRandom = parseLazyRandomState(data.lazyRandom)
+    const lazyList = lazyRandom ? null : parseLazyListState(data.lazyList)
+    const hasLazy = Boolean(lazyRandom || lazyList)
+    const rawTotal =
+      typeof data.lazyTotal === 'number' && Number.isFinite(data.lazyTotal) ? Math.max(0, Math.trunc(data.lazyTotal)) : null
+    const lazyTotal = hasLazy ? Math.max(queue.length, rawTotal ?? queue.length) : null
+    const currentTime =
+      typeof data.currentTime === 'number' && Number.isFinite(data.currentTime) ? Math.max(0, data.currentTime) : 0
+    const repeat: RepeatMode = data.repeat === 'all' || data.repeat === 'one' ? data.repeat : 'off'
+    return {
+      version: 1,
+      queue,
+      originalQueue,
+      index,
+      shuffle,
+      repeat,
+      currentTime,
+      lazyTotal,
+      lazyRandom,
+      lazyList,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeSnapshot(userId: string, snapshot: StoredPlayerSnapshot) {
+  if (typeof localStorage === 'undefined') return
+  const key = snapshotKey(userId)
+  try {
+    localStorage.setItem(key, JSON.stringify(snapshot))
+    return
+  } catch {
+    /* quota exceeded — try a bounded snapshot below */
+  }
+  try {
+    const start = Math.max(0, snapshot.index - 100)
+    const end = Math.min(snapshot.queue.length, snapshot.index + 200)
+    const trimmed: StoredPlayerSnapshot = {
+      ...snapshot,
+      queue: snapshot.queue.slice(start, end),
+      originalQueue: null,
+      index: snapshot.index - start,
+      shuffle: false,
+      lazyTotal: null,
+      lazyRandom: null,
+      lazyList: null,
+    }
+    localStorage.setItem(key, JSON.stringify(trimmed))
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+function saveSnapshotNow(userId: string | null = activeUserId) {
+  if (persistTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(persistTimer)
+    persistTimer = null
+  }
+  if (!userId || typeof localStorage === 'undefined') return
+  const s = usePlayer.getState()
+  const key = snapshotKey(userId)
+  if (!s.current || !s.queue.length || s.index < 0 || s.index >= s.queue.length) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      /* ignore */
+    }
+    return
+  }
+  const hasLazy = Boolean(lazyRandom || lazyList)
+  writeSnapshot(userId, {
+    version: 1,
+    queue: s.queue,
+    originalQueue: s.originalQueue,
+    index: s.index,
+    shuffle: s.shuffle,
+    repeat: s.repeat,
+    currentTime: s.currentTime,
+    lazyTotal: hasLazy ? (s.lazyTotal ?? s.queue.length) : null,
+    lazyRandom: lazyRandom ? { ...lazyRandom, exclude: [...lazyRandom.exclude] } : null,
+    lazyList: lazyList ? { ...lazyList } : null,
+  })
+}
+
+function scheduleSnapshotSave() {
+  if (!activeUserId || typeof window === 'undefined' || persistTimer !== null) return
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null
+    saveSnapshotNow()
+  }, PLAYER_SAVE_DELAY_MS)
+}
+
+function hydratePlayer(userId: string) {
+  if (!userId || activeUserId === userId) return
+  if (activeUserId) saveSnapshotNow(activeUserId)
+  const hadState = Boolean(usePlayer.getState().current)
+  activeUserId = null
+  if (hadState) resetEngineState()
+  activeUserId = userId
+  const snapshot = readSnapshot(userId)
+  if (!snapshot) return
+  const { queue, originalQueue, index, shuffle, repeat, lazyRandom: storedRandom, lazyList: storedList } = snapshot
+  const rawCurrent = queue[index]
+  const durationSec = rawCurrent.duration_ms > 0 ? rawCurrent.duration_ms / 1000 : 0
+  let currentTime = snapshot.currentTime
+  if (durationSec > 0 && currentTime > durationSec) currentTime = durationSec
+  const progressMs = Math.round(currentTime * 1000)
+  const current: Track = { ...rawCurrent, progress_ms: progressMs }
+  queue[index] = current
+  const restoredOriginal = originalQueue
+    ? originalQueue.map((t) => (t.id === current.id ? { ...t, progress_ms: progressMs } : t))
+    : null
+  clearLazy()
+  if (storedRandom) lazyRandom = storedRandom
+  else if (storedList) lazyList = storedList
+  const lazyTotal = storedRandom || storedList ? snapshot.lazyTotal : null
+  suppressPersist = true
+  try {
+    usePlayer.setState({
+      queue,
+      originalQueue: restoredOriginal,
+      index,
+      current,
+      playing: false,
+      loading: false,
+      currentTime,
+      duration: durationSec > 0 ? durationSec : 0,
+      sourceMode: null,
+      transcodeStart: 0,
+      error: null,
+      lazyTotal,
+      lazyLoading: false,
+      shuffle,
+      repeat,
+    })
+  } finally {
+    suppressPersist = false
+  }
+  updateMediaSession(current)
+}
+
+function suspendPlayer() {
+  const uid = activeUserId
+  if (uid) saveSnapshotNow(uid)
+  activeUserId = null
+  resetEngineState()
 }
 
 function startQueueIndex(index: number, autoplay: boolean) {
@@ -840,5 +1139,31 @@ function initMediaSession() {
   bind('nexttrack', () => usePlayer.getState().next())
   bind('seekto', (details) => {
     if (typeof details.seekTime === 'number') usePlayer.getState().seek(details.seekTime)
+  })
+}
+
+// Persist queue/index/progress changes per signed-in user and flush on page hide.
+if (typeof window !== 'undefined') {
+  usePlayer.subscribe((state, prev) => {
+    if (!activeUserId || suppressPersist) return
+    const structural =
+      state.queue !== prev.queue ||
+      state.originalQueue !== prev.originalQueue ||
+      state.index !== prev.index ||
+      state.current !== prev.current ||
+      state.shuffle !== prev.shuffle ||
+      state.repeat !== prev.repeat ||
+      state.lazyTotal !== prev.lazyTotal ||
+      state.playing !== prev.playing ||
+      state.loading !== prev.loading
+    if (structural) {
+      saveSnapshotNow()
+    } else if (state.currentTime !== prev.currentTime || state.duration !== prev.duration) {
+      scheduleSnapshotSave()
+    }
+  })
+  window.addEventListener('pagehide', () => saveSnapshotNow())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveSnapshotNow()
   })
 }
