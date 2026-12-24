@@ -1,6 +1,14 @@
 import { create } from 'zustand'
 import type { Track } from '../lib/types'
 import { applyTheme, getStoredTheme, getTheme, type ThemeId } from '../lib/theme'
+import {
+  getStoredTrackDetailFontSize,
+  getStoredTrackDetailLayout,
+  saveTrackDetailFontSize,
+  saveTrackDetailLayout,
+  type TrackDetailFontSize,
+  type TrackDetailLayout,
+} from '../lib/detailLayout'
 
 export type ToastKind = 'info' | 'success' | 'error'
 
@@ -27,6 +35,10 @@ interface UIState {
   setImmersiveOpen: (open: boolean) => void
   theme: ThemeId
   setTheme: (theme: ThemeId) => void
+  trackDetailLayout: TrackDetailLayout
+  setTrackDetailLayout: (layout: TrackDetailLayout) => void
+  trackDetailFontSize: TrackDetailFontSize
+  setTrackDetailFontSize: (size: TrackDetailFontSize) => void
 }
 
 let toastSeq = 0
@@ -55,5 +67,15 @@ export const useUI = create<UIState>((set, get) => ({
     applyTheme(theme)
     set({ theme })
     get().toast(`已切换主题：${getTheme(theme).name}`, 'success')
+  },
+  trackDetailLayout: getStoredTrackDetailLayout(),
+  setTrackDetailLayout: (layout) => {
+    saveTrackDetailLayout(layout)
+    set({ trackDetailLayout: layout })
+  },
+  trackDetailFontSize: getStoredTrackDetailFontSize(),
+  setTrackDetailFontSize: (size) => {
+    saveTrackDetailFontSize(size)
+    set({ trackDetailFontSize: size })
   },
 }))

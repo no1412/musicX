@@ -48,7 +48,7 @@ export function AdminBackupsPage() {
           <button
             type="button"
             className="btn-primary"
-            disabled={create.isPending || confirming}
+            disabled={create.isPending}
             onClick={() => {
               if (!confirming) {
                 setConfirming(true)

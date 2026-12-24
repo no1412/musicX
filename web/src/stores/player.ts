@@ -1,8 +1,18 @@
 import { create } from 'zustand'
-import type { RandomTracksResponse, Track } from '../lib/types'
+import type { Paged, RandomTracksResponse, Track } from '../lib/types'
 import { api, get as fetchJSON, qs } from '../lib/api'
 import { advanceIndex, previousIndex, resumePositionSec, shuffled, shuffleAround, type RepeatMode } from '../lib/queue'
 import { buildStreamUrl, buildTranscodeUrl, canPlayNative, type SourceMode } from '../lib/player-source'
+
+/** Describes the remaining pages of a filtered/sorted track list for lazy queue loading. */
+export interface QueueListSource {
+  sort: string
+  q: string
+  pageSize: number
+  /** Next page number to request (1-based). */
+  nextPage: number
+  total: number
+}
 
 interface PlayerState {
   queue: Track[]
@@ -28,9 +38,11 @@ interface PlayerState {
   lazyTotal: number | null
   lazyLoading: boolean
 
-  playQueue: (tracks: Track[], startIndex?: number, shuffle?: boolean) => void
+  playQueue: (tracks: Track[], startIndex?: number, shuffle?: boolean, listSource?: QueueListSource) => void
   /** Starts a shuffled queue across every accessible track, extending it lazily as playback advances. */
   playRandomLibrary: () => Promise<boolean>
+  /** Loads the next page into the active lazy queue (random library or paginated list queue). */
+  loadQueueMore: () => Promise<number>
   playTrack: (track: Track) => void
   playAt: (index: number) => void
   toggle: () => void
@@ -100,16 +112,30 @@ interface LazyRandomState {
   exhausted: boolean
 }
 
+/** State of a lazily extended queue backed by a paginated /tracks listing. */
+interface LazyListState {
+  sort: string
+  q: string
+  pageSize: number
+  nextPage: number
+  total: number
+  exhausted: boolean
+}
+
 let lazyRandom: LazyRandomState | null = null
+let lazyList: LazyListState | null = null
 let lazyPromise: Promise<number> | null = null
 let lazyGeneration = 0
+let lazyRetryAfter = 0
 let lastRandomFirstId: string | null = null
 let advanceBusy = false
 
-function clearLazyRandom() {
+function clearLazy() {
   lazyGeneration++
   lazyRandom = null
+  lazyList = null
   lazyPromise = null
+  lazyRetryAfter = 0
 }
 
 export const usePlayer = create<PlayerState>((set, get) => ({
@@ -132,21 +158,35 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   lazyTotal: null,
   lazyLoading: false,
 
-  playQueue: (tracks, startIndex = 0, shuffle = false) => {
+  playQueue: (tracks, startIndex = 0, shuffle = false, listSource) => {
     const list = tracks.filter(Boolean)
     if (!list.length) return
     flushCurrent()
-    clearLazyRandom()
+    clearLazy()
+    let lazyTotal: number | null = null
+    if (listSource && listSource.total > list.length) {
+      lazyList = {
+        sort: listSource.sort,
+        q: listSource.q,
+        pageSize: listSource.pageSize > 0 ? listSource.pageSize : RANDOM_PAGE_SIZE,
+        nextPage: listSource.nextPage,
+        total: listSource.total,
+        exhausted: listSource.nextPage <= 0 || list.length >= listSource.total,
+      }
+      lazyTotal = listSource.total
+    }
     if (shuffle) {
       const order = shuffled(list)
-      set({ queue: order, originalQueue: list, shuffle: true, index: 0, lazyTotal: null, lazyLoading: false })
+      set({ queue: order, originalQueue: list, shuffle: true, index: 0, lazyTotal, lazyLoading: false })
       startQueueIndex(0, true)
       return
     }
     const idx = Math.min(Math.max(0, startIndex), list.length - 1)
-    set({ queue: list, originalQueue: null, shuffle: false, index: idx, lazyTotal: null, lazyLoading: false })
+    set({ queue: list, originalQueue: null, shuffle: false, index: idx, lazyTotal, lazyLoading: false })
     startQueueIndex(idx, true)
   },
+
+  loadQueueMore: () => loadLazyBatch(),
 
   playRandomLibrary: async () => {
     const previousFirst = lastRandomFirstId ? [lastRandomFirstId] : []
@@ -165,7 +205,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const list = res.items.filter(Boolean)
     if (!list.length) return false
     flushCurrent()
-    clearLazyRandom()
+    clearLazy()
     const pageSize = res.page_size > 0 ? res.page_size : RANDOM_PAGE_SIZE
     const state: LazyRandomState = {
       seed: res.seed,
@@ -196,7 +236,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       return
     }
     flushCurrent()
-    clearLazyRandom()
+    clearLazy()
     set({ queue: [track], originalQueue: null, shuffle: false, index: 0, lazyTotal: null, lazyLoading: false })
     startQueueIndex(0, true)
   },
@@ -303,7 +343,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (s.shuffle) {
       if (lazyRandom) {
         // Fix the currently loaded random order in place and stop lazy extension.
-        clearLazyRandom()
+        clearLazy()
         const cur = s.current
         const idx = cur ? s.queue.findIndex((t) => t.id === cur.id) : s.index
         set({
@@ -457,7 +497,7 @@ function stopAndReset() {
   playToken++
   wantPlay = false
   flushCurrent()
-  clearLazyRandom()
+  clearLazy()
   const a = audio
   if (a) {
     a.pause()
@@ -491,36 +531,61 @@ function startQueueIndex(index: number, autoplay: boolean) {
   flushCurrent()
   usePlayer.setState({ index })
   loadTrack(track, { startAt: resumePositionSec(track.progress_ms, track.duration_ms), autoplay })
-  maybePrefetchLazy()
 }
 
-/** Fetches the next page of the active library-wide random queue and appends it. */
-function loadLazyRandomBatch(): Promise<number> {
-  if (!lazyRandom || lazyRandom.exhausted) return Promise.resolve(0)
+/** Fetches the next page of the active lazy queue (random library or paginated list) and appends it. */
+function loadLazyBatch(): Promise<number> {
+  if (!lazyRandom && !lazyList) return Promise.resolve(0)
   if (lazyPromise) return lazyPromise
   const generation = lazyGeneration
-  const state = lazyRandom
+  const randomState = lazyRandom
+  const listState = randomState ? null : lazyList
+  const state = randomState ?? listState
+  if (!state || state.exhausted) return Promise.resolve(0)
+  if (Date.now() < lazyRetryAfter) return Promise.resolve(0)
   const page = state.nextPage
   usePlayer.setState({ lazyLoading: true })
-  const request = fetchJSON<RandomTracksResponse>(
-    `/tracks/random${qs({
-      seed: state.seed,
-      page,
-      page_size: state.pageSize,
-      exclude: state.exclude.join(','),
-    })}`,
-  )
-    .then((res) => {
-      if (generation !== lazyGeneration || lazyRandom !== state) return 0
+  const request = (async () => {
+    try {
+      const res: Paged<Track> | RandomTracksResponse = randomState
+        ? await fetchJSON<RandomTracksResponse>(
+            `/tracks/random${qs({
+              seed: randomState.seed,
+              page,
+              page_size: randomState.pageSize,
+              exclude: randomState.exclude.join(','),
+            })}`,
+          )
+        : await fetchJSON<Paged<Track>>(
+            `/tracks${qs({
+              page,
+              page_size: listState!.pageSize,
+              sort: listState!.sort,
+              q: listState!.q,
+            })}`,
+          )
+      if (generation !== lazyGeneration) return 0
+      if (randomState ? lazyRandom !== randomState : lazyList !== listState) return 0
+      const received = res.items.length
       state.nextPage = page + 1
       state.total = res.total
-      const received = res.items.length
       const current = usePlayer.getState()
-      const existing = new Set(current.queue.map((t) => t.id))
+      const existing = new Set<string>()
+      for (const t of current.queue) existing.add(t.id)
+      for (const t of current.originalQueue ?? []) existing.add(t.id)
       const fresh = res.items.filter((t) => t && !existing.has(t.id))
       const totalNow = current.queue.length + fresh.length
       if (fresh.length > 0) {
-        usePlayer.setState({ queue: [...current.queue, ...fresh], lazyTotal: res.total })
+        if (current.originalQueue) {
+          // Shuffled list queue: keep the original order and append a shuffled batch to the play order.
+          usePlayer.setState({
+            queue: [...current.queue, ...shuffled(fresh)],
+            originalQueue: [...current.originalQueue, ...fresh],
+            lazyTotal: res.total,
+          })
+        } else {
+          usePlayer.setState({ queue: [...current.queue, ...fresh], lazyTotal: res.total })
+        }
       } else {
         usePlayer.setState({ lazyTotal: res.total })
       }
@@ -528,24 +593,20 @@ function loadLazyRandomBatch(): Promise<number> {
       if (received === 0 || page * pageSize >= res.total || totalNow >= res.total) {
         state.exhausted = true
       }
+      lazyRetryAfter = 0
       return fresh.length
-    })
-    .catch(() => -1)
-    .finally(() => {
-      if (generation === lazyGeneration && lazyRandom === state) {
+    } catch {
+      lazyRetryAfter = Date.now() + 2500
+      return -1
+    } finally {
+      if (generation === lazyGeneration && (randomState ? lazyRandom === randomState : lazyList === listState)) {
         lazyPromise = null
         usePlayer.setState({ lazyLoading: false })
       }
-    })
+    }
+  })()
   lazyPromise = request
   return request
-}
-
-/** Warms up the next random batch before the queue tail is reached. */
-function maybePrefetchLazy() {
-  const s = usePlayer.getState()
-  if (!lazyRandom || lazyRandom.exhausted || lazyPromise) return
-  if (s.queue.length - 1 - s.index <= 5) void loadLazyRandomBatch()
 }
 
 async function advanceQueue(auto: boolean) {
@@ -559,17 +620,6 @@ async function advanceQueue(auto: boolean) {
       wantPlay = true
       loadTrack(s.queue[s.index], { startAt: 0, autoplay: true })
       return
-    }
-    if (lazyRandom && !lazyRandom.exhausted && s.index >= s.queue.length - 1) {
-      const requestTrackId = s.current?.id ?? null
-      const added = await loadLazyRandomBatch()
-      const cur = usePlayer.getState()
-      if ((cur.current?.id ?? null) !== requestTrackId) return
-      if (added > 0 && cur.queue.length > s.index + 1) {
-        startQueueIndex(s.index + 1, true)
-        return
-      }
-      // Loading failed or the library has no more tracks: fall through to normal repeat handling.
     }
     const cur = usePlayer.getState()
     const ni = advanceIndex(cur.queue.length, cur.index, cur.repeat, auto)

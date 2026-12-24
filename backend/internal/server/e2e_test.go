@@ -1564,7 +1564,7 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 		t.Fatalf("mkdir extra: %v", err)
 	}
 	extra := createLibrary(admin, "", extraDir, false)
-	if extra.Name != "extra" || extra.RootPath != extraDir || extra.TrackCount != 0 || extra.Scanning {
+	if extra.Name != "extra" || extra.RootPath != extraDir || extra.TrackCount != 0 || extra.Scanning || extra.ScanFrequency != "off" {
 		t.Fatalf("extra library = %+v", extra)
 	}
 	renamed := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{"name": "空库"}))
@@ -1573,6 +1573,20 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	}
 	admin.expectError(http.StatusBadRequest, "invalid_input", "PATCH", "/admin/libraries/"+extra.ID, map[string]any{"name": "  "})
 	admin.expectError(http.StatusNotFound, "not_found", "PATCH", "/admin/libraries/no-such-library", map[string]any{"name": "x"})
+
+	// Scan frequency validation, partial update and persistence.
+	admin.expectError(http.StatusBadRequest, "invalid_input", "POST", "/admin/libraries", map[string]any{
+		"name": "badfreq", "root_path": extraDir, "scan_frequency": "weekly",
+	})
+	admin.expectError(http.StatusBadRequest, "invalid_input", "PATCH", "/admin/libraries/"+extra.ID, map[string]any{"scan_frequency": "weekly"})
+	freqUpdated := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{"scan_frequency": "6h"}))
+	if freqUpdated.Name != "空库" || freqUpdated.ScanFrequency != "6h" {
+		t.Fatalf("library after scan_frequency update = %+v", freqUpdated)
+	}
+	freqUpdated = decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{"scan_frequency": "off"}))
+	if freqUpdated.Name != "空库" || freqUpdated.ScanFrequency != "off" {
+		t.Fatalf("library after resetting scan_frequency = %+v", freqUpdated)
+	}
 
 	// Scanning an empty library succeeds with zero counts.
 	emptyJob := e.env.scanAndWait(admin, extra.ID)
@@ -1583,7 +1597,12 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
 		t.Fatalf("mkdir shared: %v", err)
 	}
-	sharedLib := createLibrary(admin, "共享库", sharedDir, true)
+	sharedLib := decodeBody[store.Library](t, admin.mustStatus(http.StatusCreated, "POST", "/admin/libraries", map[string]any{
+		"name": "共享库", "root_path": sharedDir, "grant_all_users": true, "scan_frequency": "30m",
+	}))
+	if sharedLib.ScanFrequency != "30m" {
+		t.Fatalf("shared library scan_frequency = %q, want 30m", sharedLib.ScanFrequency)
+	}
 	users := getJSON[apiList[store.User]](t, admin, "/admin/users")
 	for _, u := range users.Items {
 		has := false
@@ -1608,6 +1627,19 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	}
 	if me := e.bob.me(); len(me.Libraries) != 1 || me.Libraries[0].ID != sharedLib.ID || me.Libraries[0].RootPath != "" {
 		t.Fatalf("bob libraries after shared grant = %+v", me.Libraries)
+	}
+
+	// One-click scan-all queues every library and processes them sequentially.
+	alice.expectError(http.StatusForbidden, "forbidden", "POST", "/admin/libraries/scan-all", nil)
+	allResp := decodeBody[scanAllResponse](t, admin.mustStatus(http.StatusAccepted, "POST", "/admin/libraries/scan-all", nil))
+	if allResp.Count != len(allResp.Items) || allResp.Count != 4 {
+		t.Fatalf("scan-all response = count %d items %d, want 4", allResp.Count, len(allResp.Items))
+	}
+	for _, job := range allResp.Items {
+		done := e.env.waitScan(admin, job.ID)
+		if done.Status != "completed" {
+			t.Fatalf("scan-all job %s status = %q (%s)", job.ID, done.Status, done.Message)
+		}
 	}
 
 	// Deleting libraries removes their grants and catalog entries.

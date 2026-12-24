@@ -5,7 +5,7 @@ import { Music2, Play, Search, Shuffle, X } from 'lucide-react'
 import { errorMessage, get, qs } from '../lib/api'
 import type { Paged, Track } from '../lib/types'
 import { useScrollRestoration } from '../hooks/useScroll'
-import { usePlayer } from '../stores/player'
+import { usePlayer, type QueueListSource } from '../stores/player'
 import { TrackTable } from '../components/TrackTable'
 import { InfiniteScrollFooter } from '../components/InfiniteScroll'
 import { EmptyState, ErrorState, PageLoader } from '../components/ui'
@@ -74,6 +74,11 @@ export function SongsPage() {
     return out
   }, [query.data])
   const total = query.data?.pages[0]?.total ?? 0
+  const pagesLoaded = query.data?.pages.length ?? 0
+  const queueSource = useMemo<QueueListSource | undefined>(() => {
+    if (!query.hasNextPage) return undefined
+    return { sort: sort || 'title', q: qParam, pageSize: PAGE_SIZE, nextPage: pagesLoaded + 1, total }
+  }, [query.hasNextPage, pagesLoaded, sort, qParam, total])
 
   const submitSearch = (value: string) => {
     update({ q: value.trim() || null })
@@ -81,7 +86,7 @@ export function SongsPage() {
 
   const playAll = (shuffle: boolean) => {
     if (!items.length) return
-    usePlayer.getState().playQueue(items, 0, shuffle)
+    usePlayer.getState().playQueue(items, 0, shuffle, queueSource)
   }
 
   return (
@@ -94,7 +99,7 @@ export function SongsPage() {
         <div className="flex gap-2">
           <button type="button" className="btn-primary" disabled={!items.length} onClick={() => playAll(false)}>
             <Play size={16} fill="currentColor" />
-            {query.hasNextPage ? '播放已加载' : '播放全部'}
+            播放全部
           </button>
           <button type="button" className="btn-secondary" disabled={!items.length} onClick={() => playAll(true)}>
             <Shuffle size={16} />
@@ -188,7 +193,7 @@ export function SongsPage() {
         />
       ) : (
         <>
-          <TrackTable tracks={items} showIndex showAlbum />
+          <TrackTable tracks={items} showIndex showAlbum queueSource={queueSource} />
           <InfiniteScrollFooter
             hasMore={Boolean(query.hasNextPage)}
             loading={query.isFetchingNextPage}

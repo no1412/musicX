@@ -326,6 +326,14 @@ func (s *Store) ListScanJobs(ctx context.Context, libraryID string, limit int) (
 	return out, rows.Err()
 }
 
+// LatestScanAt returns the creation time (Unix ms) of the newest scan job for a library,
+// or 0 when the library has never been scanned.
+func (s *Store) LatestScanAt(ctx context.Context, libraryID string) (int64, error) {
+	var at int64
+	err := s.read.QueryRowContext(ctx, `SELECT COALESCE(MAX(created_at), 0) FROM scan_jobs WHERE library_id = ?`, libraryID).Scan(&at)
+	return at, err
+}
+
 func (s *Store) UpdateScanJob(ctx context.Context, j *ScanJob) error {
 	_, err := s.write.ExecContext(ctx, `UPDATE scan_jobs SET status = ?, total = ?, processed = ?, added = ?, updated = ?, skipped = ?, missing = ?,
 		errors = ?, current_path = ?, message = ?, started_at = ?, finished_at = ? WHERE id = ?`,

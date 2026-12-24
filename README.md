@@ -4,7 +4,7 @@
 
 ## 功能特性
 
-- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在管理后台查看。
+- **音乐库管理**：挂载一个或多个音乐目录（只读），增量扫描（按文件大小 + 修改时间跳过未变化的文件），自动提取标签、时长、码率、采样率、位深、内嵌封面、内嵌歌词；扫描错误按文件记录，在管理后台查看。每个媒体库可设置自动扫描频率（不启用 / 实时 / 30 分钟 / 6 小时 / 12 小时 / 24 小时），支持一键「扫描全部」按队列依次扫描所有媒体库。
 - **在线播放**：
   - 浏览器原生支持的格式（MP3 / FLAC / AAC(M4A) / OGG / WAV）直接以 HTTP Range（206）流式播放，支持拖动进度条。
   - 浏览器不支持的格式（WMA / APE / DSD / DTS 等）通过 FFmpeg 实时转码为 MP3 或 AAC（ADTS）流式输出，支持 `start` 秒偏移实现转码流定位。
@@ -44,6 +44,7 @@
 │       └── store/           # SQLite 访问层与迁移
 ├── web/                     # React 前端（Vite）
 │   └── src/{components,hooks,lib,pages,stores}
+├── docs/database.md         # 数据库表与字段说明（数据字典）
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -143,6 +144,9 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 - 歌词来源：内嵌歌词标签 > 同名 `.lrc` 文件（UTF-8，去除 BOM）。无歌词时返回空字符串。
 - **增量扫描**：文件大小和修改时间都未变化则跳过；变化则重新探测并保留原曲目 ID（歌单、收藏、历史不丢失）；文件消失记为缺失并立即从所有列表/搜索/播放接口隐藏；文件恢复后（大小与修改时间变化）会重新出现并沿用原 ID。损坏文件计入 `errors`，不影响其他文件。
 - 扫描进度通过轮询 `GET /api/v1/admin/scans/{id}` 获取。
+- **自动扫描频率**：每个媒体库可设置 `off`（不启用）、`realtime`（实时监听目录变化，防抖后自动扫描）、`30m` / `6h` / `12h` / `24h`（按上次扫描时间定时补扫）。后台调度器每 15 秒检查一次到期任务；修改频率后立即生效。
+- **扫描全部**：在管理后台点击「扫描全部」或调用 `POST /api/v1/admin/libraries/scan-all`，会为所有未在扫描/排队中的媒体库创建任务并依次执行；正在扫描的任务不会被重复创建。
+- 数据库表与字段备注见迁移文件 `backend/internal/store/migrations/*.sql` 中的行内注释以及 [`docs/database.md`](docs/database.md)。
 
 ## 播放与转码
 
@@ -222,8 +226,9 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | POST/DELETE | `/playlists/{id}/tracks`、`/playlists/{id}/tracks/{trackId}` | 添加（单曲或 `track_ids` 批量）/ 移除曲目 |
 | PUT | `/playlists/{id}/order` | 调整曲目顺序 |
 | GET | `/playlists/{id}/cover` | 歌单封面 |
-| GET/POST/PATCH/DELETE | `/admin/libraries`、`/admin/libraries/{id}` | 音乐库管理 |
+| GET/POST/PATCH/DELETE | `/admin/libraries`、`/admin/libraries/{id}` | 音乐库管理（创建/更新支持 `scan_frequency` 字段） |
 | POST | `/admin/libraries/{id}/scan` | 触发扫描（`202`，已有扫描进行中返回 `409 scan_running`） |
+| POST | `/admin/libraries/scan-all` | 一键扫描所有媒体库，任务入队依次执行（`202`，返回 `{items,count}`） |
 | GET | `/admin/scans`、`/admin/scans/{id}`、`/admin/scans/{id}/errors` | 扫描历史、进度、错误明细 |
 | GET/POST/PATCH | `/admin/users`、`/admin/users/{id}` | 用户管理、角色/禁用/密码重置/音乐库授权 |
 | GET/POST | `/admin/backups` | 备份列表 / 创建备份 |

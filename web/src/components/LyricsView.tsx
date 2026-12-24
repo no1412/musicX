@@ -11,6 +11,8 @@ interface LyricsViewProps {
   currentTime: number | null
   onSeek?: (time: number) => void
   variant?: 'panel' | 'page' | 'immersive'
+  /** Font size used for lyric lines in the page variant. */
+  fontSize?: 'sm' | 'md' | 'lg'
   emptyHint?: string
   className?: string
 }
@@ -29,6 +31,7 @@ export function LyricsView({
   currentTime,
   onSeek,
   variant = 'panel',
+  fontSize = 'md',
   emptyHint = '可将同名 .lrc 文件放在音频旁边后重新扫描',
   className = '',
 }: LyricsViewProps) {
@@ -45,11 +48,13 @@ export function LyricsView({
   }, [active])
 
   const centered = variant !== 'immersive'
+  const pageSize =
+    fontSize === 'sm' ? 'text-[13px] leading-6' : fontSize === 'lg' ? 'text-[17px] leading-8' : 'text-[15px] leading-7'
   const lineBase =
     variant === 'immersive'
       ? 'mx-auto block max-w-2xl rounded-2xl px-5 py-2.5 text-center text-xl leading-relaxed transition-all duration-300 sm:text-2xl'
       : variant === 'page'
-        ? 'mx-auto block max-w-2xl rounded-lg px-3 py-1.5 text-center text-[15px] leading-7 transition-all duration-300'
+        ? `mx-auto block max-w-2xl rounded-lg px-3 ${fontSize === 'sm' ? 'py-1' : 'py-1.5'} text-center ${pageSize} transition-all duration-300`
         : 'mx-auto block max-w-sm rounded-lg px-3 py-1.5 text-center text-[15px] leading-relaxed transition-all duration-300'
 
   const seekable = Boolean(onSeek) && currentTime !== null
@@ -109,7 +114,7 @@ export function LyricsView({
               className={
                 variant === 'immersive'
                   ? 'mx-auto max-w-2xl text-center text-lg leading-relaxed text-sand/85 sm:text-xl'
-                  : `text-center text-[15px] leading-relaxed text-sand/90`
+                  : `text-center ${variant === 'page' ? pageSize : 'text-[15px] leading-relaxed'} text-sand/90`
               }
             >
               {line.text || '\u00a0'}

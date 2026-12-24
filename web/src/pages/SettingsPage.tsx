@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, HardDrive, KeyRound, Library, Music2, Palette, PlayCircle, RefreshCw, Save, UserRound } from 'lucide-react'
+import { CheckCircle2, HardDrive, KeyRound, LayoutList, Library, Music2, Palette, PlayCircle, RefreshCw, Save, UserRound } from 'lucide-react'
 import { del, errorMessage, get, patch, post, put } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { THEMES } from '../lib/theme'
+import { TRACK_DETAIL_FONT_SIZES, TRACK_DETAIL_LAYOUTS } from '../lib/detailLayout'
 import type { HealthInfo, MeResponse, TranscodeCacheInfo, User } from '../lib/types'
 import { useMe } from '../hooks/useAuth'
 import { useScrollToTop } from '../hooks/useScroll'
@@ -26,6 +27,10 @@ export function SettingsPage() {
   const toast = useUI((s) => s.toast)
   const theme = useUI((s) => s.theme)
   const setTheme = useUI((s) => s.setTheme)
+  const trackDetailLayout = useUI((s) => s.trackDetailLayout)
+  const setTrackDetailLayout = useUI((s) => s.setTrackDetailLayout)
+  const trackDetailFontSize = useUI((s) => s.trackDetailFontSize)
+  const setTrackDetailFontSize = useUI((s) => s.setTrackDetailFontSize)
   const { data, isLoading } = useMe()
   const bitrate = usePlayer((s) => s.bitrate)
   const sourceMode = usePlayer((s) => s.sourceMode)
@@ -205,6 +210,73 @@ export function SettingsPage() {
               </button>
             )
           })}
+        </div>
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-cream">
+          <LayoutList size={18} className="text-amber-400" />
+          歌曲详情排版
+        </h2>
+        <p className="mt-1 text-xs text-mute">调整歌曲详情页的歌词与歌曲信息布局以及歌词字号，设置立即生效并保存在当前浏览器中。</p>
+        <div className="mt-4 space-y-5">
+          <div>
+            <div className="label">页面布局</div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {TRACK_DETAIL_LAYOUTS.map((option) => {
+                const active = trackDetailLayout === option.value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (!active) {
+                        setTrackDetailLayout(option.value)
+                        toast(`歌曲详情排版已切换为「${option.label}」`, 'success')
+                      }
+                    }}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      active
+                        ? 'border-amber-500/60 bg-amber-500/15'
+                        : 'border-ink-700 bg-ink-900/60 hover:border-ink-500 hover:bg-ink-800/60'
+                    }`}
+                  >
+                    <div className={`text-sm font-medium ${active ? 'text-amber-200' : 'text-cream'}`}>{option.label}</div>
+                    <div className="mt-1 text-[11px] leading-relaxed text-mute">{option.description}</div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="label">歌词字号</div>
+            <div className="flex flex-wrap gap-2">
+              {TRACK_DETAIL_FONT_SIZES.map((option) => {
+                const active = trackDetailFontSize === option.value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (!active) {
+                        setTrackDetailFontSize(option.value)
+                        toast(`歌词字号已调整为「${option.label}」`, 'success')
+                      }
+                    }}
+                    className={`rounded-xl border px-4 py-2 text-sm font-medium transition ${
+                      active
+                        ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                        : 'border-ink-700 bg-ink-900/60 text-sand hover:border-ink-500 hover:text-cream'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
       </section>
 

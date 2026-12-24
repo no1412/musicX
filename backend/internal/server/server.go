@@ -32,6 +32,17 @@ type Server struct {
 	webDir         string
 	login          *loginLimiter
 	version        string
+	libraryChange  func()
+}
+
+// SetLibraryChangeNotifier registers a callback invoked after libraries are
+// created, updated or deleted (used to wake up the auto-scan scheduler).
+func (s *Server) SetLibraryChangeNotifier(fn func()) { s.libraryChange = fn }
+
+func (s *Server) notifyLibraryChange() {
+	if s.libraryChange != nil {
+		s.libraryChange()
+	}
 }
 
 func New(cfg config.Config, st *store.Store, scanner *media.Scanner, covers *media.Covers, limiter *media.TranscodeLimiter, log *slog.Logger) *Server {
@@ -130,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 				adm.Use(s.requireAdmin)
 				adm.Get("/libraries", s.handleAdminListLibraries)
 				adm.Post("/libraries", s.handleAdminCreateLibrary)
+				adm.Post("/libraries/scan-all", s.handleAdminScanAll)
 				adm.Patch("/libraries/{id}", s.handleAdminUpdateLibrary)
 				adm.Delete("/libraries/{id}", s.handleAdminDeleteLibrary)
 				adm.Post("/libraries/{id}/scan", s.handleAdminStartScan)

@@ -33,6 +33,7 @@ type createLibraryRequest struct {
 	Name          string `json:"name"`
 	RootPath      string `json:"root_path"`
 	GrantAllUsers bool   `json:"grant_all_users"`
+	ScanFrequency string `json:"scan_frequency"`
 }
 
 func (s *Server) handleAdminCreateLibrary(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +51,7 @@ func (s *Server) handleAdminCreateLibrary(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid_input", "媒体目录必须是绝对路径（例如 /media/music）")
 		return
 	}
-	lib, err := s.store.CreateLibrary(r.Context(), req.Name, req.RootPath)
+	lib, err := s.store.CreateLibrary(r.Context(), req.Name, req.RootPath, req.ScanFrequency)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
@@ -71,12 +72,14 @@ func (s *Server) handleAdminCreateLibrary(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
-	s.log.Info("library created", "library", lib.Name, "root", lib.RootPath)
+	s.log.Info("library created", "library", lib.Name, "root", lib.RootPath, "scan_frequency", lib.ScanFrequency)
+	s.notifyLibraryChange()
 	writeJSON(w, http.StatusCreated, lib)
 }
 
 type updateLibraryRequest struct {
-	Name string `json:"name"`
+	Name          *string `json:"name"`
+	ScanFrequency *string `json:"scan_frequency"`
 }
 
 func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
@@ -85,11 +88,42 @@ func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	lib, err := s.store.UpdateLibrary(r.Context(), urlParam(r, "id"), req.Name)
-	if err != nil {
-		s.writeStoreError(w, err)
+	if req.Name == nil && req.ScanFrequency == nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", "没有可更新的内容")
 		return
 	}
+	id := urlParam(r, "id")
+	if req.ScanFrequency != nil {
+		frequency := strings.TrimSpace(*req.ScanFrequency)
+		if !store.ValidScanFrequency(frequency) {
+			writeError(w, http.StatusBadRequest, "invalid_input", "扫描频率无效，可选值：off、realtime、30m、6h、12h、24h")
+			return
+		}
+	}
+	var lib *store.Library
+	var err error
+	if req.Name != nil {
+		lib, err = s.store.UpdateLibrary(r.Context(), id, *req.Name)
+		if err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+	}
+	if req.ScanFrequency != nil {
+		lib, err = s.store.UpdateLibraryFrequency(r.Context(), id, strings.TrimSpace(*req.ScanFrequency))
+		if err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+	}
+	if lib == nil {
+		lib, err = s.store.GetLibrary(r.Context(), id)
+		if err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+	}
+	s.notifyLibraryChange()
 	writeJSON(w, http.StatusOK, lib)
 }
 
@@ -103,6 +137,7 @@ func (s *Server) handleAdminDeleteLibrary(w http.ResponseWriter, r *http.Request
 		s.writeStoreError(w, err)
 		return
 	}
+	s.notifyLibraryChange()
 	writeHeaderNoContent(w)
 }
 
@@ -121,6 +156,17 @@ func (s *Server) handleAdminStartScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *Server) handleAdminScanAll(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := contextWithTimeout(r, 30*time.Second)
+	defer cancel()
+	jobs, err := s.scanner.StartAll(ctx)
+	if err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"items": jobs, "count": len(jobs)})
 }
 
 func (s *Server) handleAdminListScans(w http.ResponseWriter, r *http.Request) {

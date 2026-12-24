@@ -1,12 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, FolderOpen, Library as LibraryIcon, Loader2, Pencil, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FolderOpen, Library as LibraryIcon, ListChecks, Loader2, Pencil, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { del, errorMessage, get, patch, post } from '../../lib/api'
 import { formatDateTime, formatTime, relativeTime } from '../../lib/format'
 import { invalidateLibrary } from '../../lib/invalidate'
-import type { Library, ScanDetail, ScanJob, ScanListResponse } from '../../lib/types'
+import type { Library, ScanDetail, ScanFrequency, ScanJob, ScanListResponse } from '../../lib/types'
 import { useUI } from '../../stores/ui'
 import { ConfirmDialog, EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../../components/ui'
+
+const SCAN_FREQUENCIES: { value: ScanFrequency; label: string }[] = [
+  { value: 'off', label: '不启用（仅手动扫描）' },
+  { value: 'realtime', label: '实时（监听文件变化自动扫描）' },
+  { value: '30m', label: '每 30 分钟' },
+  { value: '6h', label: '每 6 小时' },
+  { value: '12h', label: '每 12 小时' },
+  { value: '24h', label: '每 24 小时' },
+]
+
+function frequencyLabel(value: ScanFrequency | undefined): string {
+  return SCAN_FREQUENCIES.find((f) => f.value === value)?.label.split('（')[0] ?? '不启用'
+}
 
 function isActive(job: ScanJob): boolean {
   return job.status === 'running' || job.status === 'queued'
@@ -92,11 +105,13 @@ export function AdminLibrariesPage() {
   const [name, setName] = useState('')
   const [rootPath, setRootPath] = useState('')
   const [grantAll, setGrantAll] = useState(true)
+  const [createFreq, setCreateFreq] = useState<ScanFrequency>('off')
   const [formError, setFormError] = useState('')
 
-  const [renameTarget, setRenameTarget] = useState<Library | null>(null)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameError, setRenameError] = useState('')
+  const [editTarget, setEditTarget] = useState<Library | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editFreq, setEditFreq] = useState<ScanFrequency>('off')
+  const [editError, setEditError] = useState('')
 
   const [deleteTarget, setDeleteTarget] = useState<Library | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -151,25 +166,31 @@ export function AdminLibrariesPage() {
         name: name.trim(),
         root_path: rootPath.trim(),
         grant_all_users: grantAll,
+        scan_frequency: createFreq,
       }),
     onSuccess: (lib) => {
       toast(`已添加媒体库「${lib.name}」`, 'success')
       setCreateOpen(false)
       setName('')
       setRootPath('')
+      setCreateFreq('off')
       refreshAdmin()
     },
     onError: (err) => setFormError(errorMessage(err)),
   })
 
-  const rename = useMutation({
-    mutationFn: () => patch<Library>(`/admin/libraries/${encodeURIComponent(renameTarget!.id)}`, { name: renameValue.trim() }),
+  const edit = useMutation({
+    mutationFn: () =>
+      patch<Library>(`/admin/libraries/${encodeURIComponent(editTarget!.id)}`, {
+        name: editName.trim(),
+        scan_frequency: editFreq,
+      }),
     onSuccess: () => {
-      toast('媒体库名称已更新', 'success')
-      setRenameTarget(null)
+      toast('媒体库设置已更新', 'success')
+      setEditTarget(null)
       refreshAdmin()
     },
-    onError: (err) => setRenameError(errorMessage(err)),
+    onError: (err) => setEditError(errorMessage(err)),
   })
 
   const remove = useMutation({
@@ -199,6 +220,19 @@ export function AdminLibrariesPage() {
     },
   })
 
+  const scanAll = useMutation({
+    mutationFn: () => post<{ items: ScanJob[]; count: number }>('/admin/libraries/scan-all'),
+    onSuccess: (res) => {
+      if (res.count > 0) toast(`已加入扫描队列：将依次扫描 ${res.count} 个媒体库`, 'success')
+      else toast('没有可扫描的媒体库（可能已在扫描或排队中）', 'info')
+      refreshAdmin()
+    },
+    onError: (err) => {
+      toast(errorMessage(err), 'error')
+      refreshAdmin()
+    },
+  })
+
   const libraries = libs.data?.items ?? []
   const recentJobs = scans.data?.items ?? []
 
@@ -206,14 +240,16 @@ export function AdminLibrariesPage() {
     setName('')
     setRootPath('')
     setGrantAll(true)
+    setCreateFreq('off')
     setFormError('')
     setCreateOpen(true)
   }
 
-  const openRename = (lib: Library) => {
-    setRenameTarget(lib)
-    setRenameValue(lib.name)
-    setRenameError('')
+  const openEdit = (lib: Library) => {
+    setEditTarget(lib)
+    setEditName(lib.name)
+    setEditFreq(lib.scan_frequency ?? 'off')
+    setEditError('')
   }
 
   return (
@@ -227,6 +263,16 @@ export function AdminLibrariesPage() {
           <button type="button" className="btn-secondary" onClick={refreshAdmin}>
             <RefreshCw size={15} />
             刷新
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => scanAll.mutate()}
+            disabled={libraries.length === 0 || scanAll.isPending}
+            title="一键扫描所有媒体库（依次排队执行）"
+          >
+            {scanAll.isPending ? <Loader2 size={15} className="animate-spin" /> : <ListChecks size={15} />}
+            扫描全部
           </button>
           <button type="button" className="btn-primary" onClick={openCreate}>
             <Plus size={16} />
@@ -289,6 +335,7 @@ export function AdminLibrariesPage() {
                   <span>
                     <span className="font-semibold text-cream">{lib.track_count}</span> 首歌曲
                   </span>
+                  <span>自动扫描：{frequencyLabel(lib.scan_frequency)}</span>
                   <span>添加于 {formatDateTime(lib.created_at)}</span>
                 </div>
 
@@ -302,9 +349,9 @@ export function AdminLibrariesPage() {
                     {startScan.isPending && startScan.variables === lib.id ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw size={14} />}
                     立即扫描
                   </button>
-                  <button type="button" className="btn-secondary !px-3.5 !py-2 text-xs" onClick={() => openRename(lib)}>
+                  <button type="button" className="btn-secondary !px-3.5 !py-2 text-xs" onClick={() => openEdit(lib)}>
                     <Pencil size={13} />
-                    重命名
+                    编辑
                   </button>
                   <button
                     type="button"
@@ -413,6 +460,15 @@ export function AdminLibrariesPage() {
           <Field label="服务器上的目录路径" hint="必须是 MusicX 进程能看到且已存在的绝对路径。Docker 部署时对应 container 内的挂载点，例如 /media/music">
             <input className="input font-mono" value={rootPath} placeholder="/media/music" onChange={(e) => setRootPath(e.target.value)} />
           </Field>
+          <Field label="自动扫描频率" hint="实时模式会监听目录变化并自动触发扫描；定时模式会按上次扫描时间自动补扫。">
+            <select className="input" value={createFreq} onChange={(e) => setCreateFreq(e.target.value as ScanFrequency)}>
+              {SCAN_FREQUENCIES.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-700/70 bg-ink-900/50 px-3.5 py-3">
             <input type="checkbox" checked={grantAll} onChange={(e) => setGrantAll(e.target.checked)} className="mt-0.5 h-4 w-4 accent-amber-500" />
             <span className="text-sm text-sand">
@@ -429,39 +485,50 @@ export function AdminLibrariesPage() {
         </div>
       </Modal>
 
-      {/* Rename library */}
+      {/* Edit library */}
       <Modal
-        open={Boolean(renameTarget)}
-        onClose={() => setRenameTarget(null)}
-        title="重命名媒体库"
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title="编辑媒体库"
         size="sm"
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setRenameTarget(null)} disabled={rename.isPending}>
+            <button type="button" className="btn-secondary" onClick={() => setEditTarget(null)} disabled={edit.isPending}>
               取消
             </button>
             <button
               type="button"
               className="btn-primary"
-              disabled={rename.isPending}
+              disabled={edit.isPending}
               onClick={() => {
-                if (!renameValue.trim()) {
-                  setRenameError('名称不能为空')
+                if (!editName.trim()) {
+                  setEditError('名称不能为空')
                   return
                 }
-                rename.mutate()
+                edit.mutate()
               }}
             >
-              {rename.isPending ? <Spinner className="h-4 w-4" /> : null}
+              {edit.isPending ? <Spinner className="h-4 w-4" /> : null}
               保存
             </button>
           </>
         }
       >
-        <Field label="媒体库名称">
-          <input className="input" value={renameValue} maxLength={80} autoFocus onChange={(e) => setRenameValue(e.target.value)} />
-        </Field>
-        {renameError ? <div className="mt-2 text-sm text-rose-300">{renameError}</div> : null}
+        <div className="space-y-4">
+          <Field label="媒体库名称">
+            <input className="input" value={editName} maxLength={80} autoFocus onChange={(e) => setEditName(e.target.value)} />
+          </Field>
+          <Field label="自动扫描频率" hint="实时模式监听目录变化；定时模式按上次扫描时间自动扫描；不启用时仅手动扫描。">
+            <select className="input" value={editFreq} onChange={(e) => setEditFreq(e.target.value as ScanFrequency)}>
+              {SCAN_FREQUENCIES.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {editError ? <div className="text-sm text-rose-300">{editError}</div> : null}
+        </div>
       </Modal>
 
       {/* Delete library */}

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { ListMusic, Trash2, X } from 'lucide-react'
 import { formatTime } from '../lib/format'
 import { usePlayer } from '../stores/player'
@@ -13,8 +14,18 @@ export function QueuePanel() {
   const playing = usePlayer((s) => s.playing)
   const lazyTotal = usePlayer((s) => s.lazyTotal)
   const lazyLoading = usePlayer((s) => s.lazyLoading)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const hasMore = lazyTotal !== null && queue.length < lazyTotal
 
   if (!open) return null
+
+  const handleScroll = () => {
+    const el = scrollRef.current
+    if (!el || !hasMore || lazyLoading) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 120) {
+      void usePlayer.getState().loadQueueMore()
+    }
+  }
 
   return (
     <aside className="fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-ink-700/80 bg-ink-900/95 shadow-2xl backdrop-blur-xl md:w-[400px]">
@@ -45,7 +56,11 @@ export function QueuePanel() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 pb-40 pt-2">
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 touch-pan-y overflow-y-auto overscroll-contain px-2 pb-40 pt-2"
+      >
         {queue.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-20 text-mute">
             <ListMusic size={28} className="text-ink-500" />
@@ -101,9 +116,7 @@ export function QueuePanel() {
               <div className="flex items-center justify-center gap-2 px-3 py-5 text-center text-xs leading-relaxed text-mute">
                 {lazyLoading ? <Spinner className="h-4 w-4 flex-none text-amber-400" /> : null}
                 <span>
-                  {queue.length < lazyTotal
-                    ? '随机播放全部歌曲，队列会在播放时自动加载更多'
-                    : '已加载全部随机歌曲'}
+                  {queue.length < lazyTotal ? '滑动到队列底部时自动加载更多' : '已加载全部歌曲'}
                 </span>
               </div>
             ) : null}

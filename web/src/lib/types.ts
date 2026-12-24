@@ -11,6 +11,8 @@ export interface User {
   library_ids?: string[]
 }
 
+export type ScanFrequency = 'off' | 'realtime' | '30m' | '6h' | '12h' | '24h'
+
 export interface Library {
   id: string
   name: string
@@ -20,6 +22,7 @@ export interface Library {
   created_at: number
   updated_at: number
   scanning: boolean
+  scan_frequency: ScanFrequency
 }
 
 export interface Track {

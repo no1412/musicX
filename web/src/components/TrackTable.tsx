@@ -5,20 +5,22 @@ import type { Track } from '../lib/types'
 import { del, errorMessage, put } from '../lib/api'
 import { downloadUrl, formatTime } from '../lib/format'
 import { invalidateLibrary, invalidatePlaylists } from '../lib/invalidate'
-import { usePlayer } from '../stores/player'
+import { usePlayer, type QueueListSource } from '../stores/player'
 import { useUI } from '../stores/ui'
 import { ArtistLinks } from './ArtistLinks'
 import { Cover } from './ui'
 
 const COLS_DEFAULT =
-  'grid-cols-[32px_minmax(0,1fr)_auto] lg:grid-cols-[32px_minmax(0,2fr)_minmax(0,1.2fr)_64px_128px]'
+  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1.2fr)_52px_104px]'
 const COLS_PLAYLIST =
-  'grid-cols-[32px_minmax(0,1fr)_auto] lg:grid-cols-[32px_minmax(0,2fr)_minmax(0,1fr)_64px_164px]'
+  'grid-cols-[28px_minmax(0,1fr)_auto] lg:grid-cols-[28px_minmax(0,2fr)_minmax(0,1fr)_52px_136px]'
 
 interface TrackTableProps {
   tracks: Track[]
   /** Queue used when a row is played; defaults to `tracks`. */
   queueContext?: Track[]
+  /** Optional paginated source so playing from this table lazily loads more pages into the queue. */
+  queueSource?: QueueListSource
   showIndex?: boolean
   showAlbum?: boolean
   /** When set, rows get reorder/remove controls that edit this playlist. */
@@ -75,13 +77,13 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
 
   return (
     <div
-      className={`group grid items-center gap-2 rounded-xl px-2 py-1.5 transition md:gap-3 md:px-3 ${
+      className={`group grid items-center gap-1.5 rounded-lg px-1.5 py-1 transition md:gap-2 md:px-2 ${
         inPlaylist ? COLS_PLAYLIST : COLS_DEFAULT
       } ${isCurrent ? 'bg-ink-800/70' : 'hover:bg-ink-800/50'}`}
     >
       <button
         type="button"
-        className="flex h-9 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:bg-ink-700/70"
+        className="flex h-7 w-8 cursor-pointer items-center justify-center rounded-md transition hover:bg-ink-700/70"
         aria-label={isCurrent && isPlaying ? `暂停 ${track.title}` : `播放 ${track.title}`}
         title={isCurrent && isPlaying ? '暂停' : '播放'}
         onClick={() => onPlay(track)}
@@ -91,46 +93,46 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
             <span className="group-hover:hidden">
               <Equalizer />
             </span>
-            <Pause size={15} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
+            <Pause size={13} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
           </>
         ) : (
           <>
             <span
-              className={`flex items-center justify-center text-sm tabular-nums group-hover:hidden ${
+              className={`flex items-center justify-center text-[13px] tabular-nums group-hover:hidden ${
                 isCurrent ? 'text-amber-400' : 'text-mute'
               }`}
             >
               {isCurrent ? (
-                <Play size={14} fill="currentColor" />
+                <Play size={13} fill="currentColor" />
               ) : showIndex ? (
                 index + 1
               ) : (
                 <Play size={12} className="opacity-0" />
               )}
             </span>
-            <Play size={15} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
+            <Play size={13} className="hidden text-amber-300 group-hover:block" fill="currentColor" />
           </>
         )}
       </button>
 
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         <Link
           to={`/songs/${encodeURIComponent(track.id)}`}
-          className="flex-none overflow-hidden rounded-lg"
+          className="flex-none overflow-hidden rounded-md"
           aria-label={`查看歌曲 ${track.title}`}
         >
-          <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-10 w-10 flex-none" rounded="rounded-lg" />
+          <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-8 w-8 flex-none" rounded="rounded-md" />
         </Link>
         <div className="min-w-0">
           <Link
             to={`/songs/${encodeURIComponent(track.id)}`}
-            className={`block truncate text-sm font-medium transition hover:text-amber-300 hover:underline underline-offset-2 ${
+            className={`block truncate text-[13px] font-medium transition hover:text-amber-300 hover:underline underline-offset-2 ${
               isCurrent ? 'text-amber-300' : 'text-cream'
             }`}
           >
             {track.title}
           </Link>
-          <div className="mt-0.5 truncate text-xs text-mute">
+          <div className="mt-0.5 truncate text-[11px] text-mute">
             <ArtistLinks track={track} />
           </div>
         </div>
@@ -140,7 +142,7 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
         <Link
           to={`/albums/${track.album_id}`}
           onClick={stop}
-          className="hidden truncate text-sm text-sand transition hover:text-amber-300 lg:block"
+          className="hidden truncate text-[13px] text-sand transition hover:text-amber-300 lg:block"
         >
           {track.album_title}
         </Link>
@@ -148,57 +150,57 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
         <span className="hidden lg:block" />
       )}
 
-      <div className="hidden text-right text-sm tabular-nums text-mute lg:block">{formatTime(track.duration_ms / 1000)}</div>
+      <div className="hidden text-right text-[13px] tabular-nums text-mute lg:block">{formatTime(track.duration_ms / 1000)}</div>
 
       <div className="flex items-center justify-end gap-0.5" onClick={stop}>
         <button
           type="button"
-          className="icon-btn h-8 w-8"
+          className="icon-btn h-7 w-7"
           aria-label={track.is_favorite ? '取消收藏' : '收藏'}
           title={track.is_favorite ? '取消收藏' : '收藏'}
           disabled={favorite.isPending}
           onClick={() => favorite.mutate(!track.is_favorite)}
         >
-          <Heart size={16} className={track.is_favorite ? 'fill-amber-400 text-amber-400' : ''} />
+          <Heart size={14} className={track.is_favorite ? 'fill-amber-400 text-amber-400' : ''} />
         </button>
         {inPlaylist ? (
           <>
             <button
               type="button"
-              className="icon-btn hidden h-8 w-8 sm:inline-flex"
+              className="icon-btn hidden h-7 w-7 sm:inline-flex"
               aria-label="上移"
               title="上移"
               disabled={isFirst || busy}
               onClick={() => onMove(index, -1)}
             >
-              <ArrowUp size={16} />
+              <ArrowUp size={14} />
             </button>
             <button
               type="button"
-              className="icon-btn hidden h-8 w-8 sm:inline-flex"
+              className="icon-btn hidden h-7 w-7 sm:inline-flex"
               aria-label="下移"
               title="下移"
               disabled={isLast || busy}
               onClick={() => onMove(index, 1)}
             >
-              <ArrowDown size={16} />
+              <ArrowDown size={14} />
             </button>
             <button
               type="button"
-              className="icon-btn h-8 w-8 hover:!bg-rose-500/15 hover:!text-rose-300"
+              className="icon-btn h-7 w-7 hover:!bg-rose-500/15 hover:!text-rose-300"
               aria-label="从歌单移除"
               title="从歌单移除"
               disabled={busy}
               onClick={() => onRemove(track)}
             >
-              <X size={16} />
+              <X size={14} />
             </button>
           </>
         ) : (
           <>
             <button
               type="button"
-              className="icon-btn hidden h-8 w-8 md:inline-flex"
+              className="icon-btn hidden h-7 w-7 md:inline-flex"
               aria-label="下一首播放"
               title="下一首播放"
               onClick={() => {
@@ -206,26 +208,26 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
                 toast('已添加到下一首播放', 'success')
               }}
             >
-              <SkipForward size={15} />
+              <SkipForward size={13} />
             </button>
             <button
               type="button"
-              className="icon-btn h-8 w-8"
+              className="icon-btn h-7 w-7"
               aria-label="添加到歌单"
               title="添加到歌单"
               onClick={() => openPicker(track)}
             >
-              <ListPlus size={16} />
+              <ListPlus size={14} />
             </button>
             <a
               href={downloadUrl(track.id)}
-              className="icon-btn hidden h-8 w-8 lg:inline-flex"
+              className="icon-btn hidden h-7 w-7 lg:inline-flex"
               aria-label="下载原文件"
               title="下载原文件"
               onClick={stop}
               download
             >
-              <Download size={15} />
+              <Download size={13} />
             </a>
           </>
         )}
@@ -234,7 +236,7 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
   )
 }
 
-export function TrackTable({ tracks, queueContext, showIndex = false, showAlbum = true, playlistId, onChanged }: TrackTableProps) {
+export function TrackTable({ tracks, queueContext, queueSource, showIndex = false, showAlbum = true, playlistId, onChanged }: TrackTableProps) {
   const qc = useQueryClient()
   const toast = useUI((s) => s.toast)
   const queue = queueContext ?? tracks
@@ -275,7 +277,7 @@ export function TrackTable({ tracks, queueContext, showIndex = false, showAlbum 
       return
     }
     const idx = queue.findIndex((t) => t.id === track.id)
-    player.playQueue(queue, idx >= 0 ? idx : 0)
+    player.playQueue(queue, idx >= 0 ? idx : 0, false, queueSource)
   }
 
   if (!tracks.length) return null
@@ -284,7 +286,7 @@ export function TrackTable({ tracks, queueContext, showIndex = false, showAlbum 
   return (
     <div className="min-w-0">
       <div
-        className={`hidden items-center gap-3 border-b border-ink-700/60 px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-mute lg:grid ${
+        className={`hidden items-center gap-2 border-b border-ink-700/60 px-2 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-mute lg:grid ${
           inPlaylist ? COLS_PLAYLIST : COLS_DEFAULT
         }`}
       >

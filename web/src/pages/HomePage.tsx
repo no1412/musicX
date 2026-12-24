@@ -8,7 +8,7 @@ import type { HomeData, Track } from '../lib/types'
 import { useCurrentUser } from '../hooks/useAuth'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
-import { AlbumGrid, PlaylistCard, SectionHeader } from '../components/cards'
+import { AlbumGrid, PlaylistGrid, SectionHeader } from '../components/cards'
 import { ArtistLinks } from '../components/ArtistLinks'
 import { TrackTable } from '../components/TrackTable'
 import { Cover, EmptyState, ErrorState, PageLoader } from '../components/ui'
@@ -210,11 +210,7 @@ export function HomePage() {
           {data && data.playlists.length > 0 ? (
             <section>
               <SectionHeader title="我的歌单" subtitle="你的私人收藏与整理" to="/playlists" />
-              <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-                {data.playlists.map((p) => (
-                  <PlaylistCard key={p.id} playlist={p} />
-                ))}
-              </div>
+              <PlaylistGrid playlists={data.playlists} />
             </section>
           ) : null}
 

@@ -45,6 +45,8 @@ export function TrackDetailPage() {
   const qc = useQueryClient()
   const toast = useUI((s) => s.toast)
   const openPicker = useUI((s) => s.openPicker)
+  const layout = useUI((s) => s.trackDetailLayout)
+  const lyricFontSize = useUI((s) => s.trackDetailFontSize)
 
   const query = useQuery({
     queryKey: ['track', id],
@@ -127,24 +129,87 @@ export function TrackDetailPage() {
     toast('已添加到下一首播放', 'success')
   }
 
+  const lyricsFirst = layout === 'lyrics'
+  const compact = layout === 'compact'
+  const dense = lyricsFirst || compact
+
+  const infoRows = (
+    <>
+      <InfoRow label="专辑">
+        <Link
+          to={`/albums/${encodeURIComponent(track.album_id)}`}
+          className="transition hover:text-amber-300 hover:underline underline-offset-2"
+        >
+          {track.album_title}
+        </Link>
+      </InfoRow>
+      <InfoRow label="歌手">
+        <ArtistLinks track={track} />
+      </InfoRow>
+      <InfoRow label="时长">{formatDuration(track.duration_ms)}</InfoRow>
+      <InfoRow label="音质">{qualityLabel(track) || '未知'}</InfoRow>
+      {audioInfoLine(track) ? (
+        <InfoRow label="音频参数">
+          <span className="break-words">{audioInfoLine(track)}</span>
+        </InfoRow>
+      ) : null}
+      {track.year ? <InfoRow label="年份">{track.year}</InfoRow> : null}
+      {track.genre ? (
+        <InfoRow label="流派">
+          <span className="inline-flex items-center gap-1">
+            <Tag size={12} />
+            {track.genre}
+          </span>
+        </InfoRow>
+      ) : null}
+      <InfoRow label="添加时间">{formatDate(track.created_at)}</InfoRow>
+      {track.library_name || track.rel_path ? (
+        <InfoRow label="位置">
+          <span className="flex items-start justify-end gap-1.5">
+            <MapPin size={13} className="mt-1 flex-none text-amber-400/80" />
+            <span className="min-w-0 break-all text-xs leading-relaxed">
+              {track.library_name ? <span className="font-medium text-cream">{track.library_name}</span> : null}
+              {track.library_name && track.rel_path ? <span className="text-mute"> / </span> : null}
+              {track.rel_path ? <span className="font-mono text-[11px] text-sand/90">{track.rel_path}</span> : null}
+            </span>
+          </span>
+        </InfoRow>
+      ) : null}
+    </>
+  )
+
   return (
     <div>
       {backLink}
-      <section className="relative mb-8 overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-5 sm:p-7">
+      <section
+        className={`relative overflow-hidden rounded-3xl border border-ink-700/70 bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 ${
+          dense ? 'mb-5 p-4 sm:p-5' : 'mb-8 p-5 sm:p-7'
+        }`}
+      >
         <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-amber-500/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 -left-16 h-72 w-72 rounded-full bg-orange-500/10 blur-3xl" />
-        <div className="relative flex flex-col items-center gap-6 text-center sm:flex-row sm:items-end sm:gap-8 sm:text-left">
+        <div
+          className={`relative flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left ${
+            dense ? 'sm:items-center sm:gap-6' : 'sm:items-end sm:gap-8'
+          }`}
+        >
           <Cover
             kind="track"
             id={track.id}
             label={track.album_title}
             size={600}
-            className="h-44 w-44 flex-none shadow-2xl sm:h-56 sm:w-56"
+            className={`${
+              compact ? 'h-32 w-32 sm:h-40 sm:w-40' : lyricsFirst ? 'h-28 w-28 sm:h-36 sm:w-36' : 'h-44 w-44 sm:h-56 sm:w-56'
+            } flex-none shadow-2xl`}
             rounded="rounded-2xl"
           />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium uppercase tracking-widest text-amber-400/90">歌曲</div>
-            <h1 className="mt-1.5 text-balance break-words text-2xl font-extrabold leading-tight tracking-tight text-cream sm:text-4xl">
+            <h1
+              className={`mt-1.5 text-balance break-words font-extrabold leading-tight tracking-tight text-cream ${
+                dense ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-4xl'
+              }`}
+            >
               {track.title}
             </h1>
             <div className="mt-2 text-sm text-sand">
@@ -170,7 +235,7 @@ export function TrackDetailPage() {
               ) : null}
               {qualityLabel(track) ? <span>{qualityLabel(track)}</span> : null}
             </div>
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5 sm:justify-start">
+            <div className={`${dense ? 'mt-4' : 'mt-5'} flex flex-wrap justify-center gap-2.5 sm:justify-start`}>
               <button type="button" className="btn-primary" onClick={togglePlay}>
                 {loading && isCurrent && !playing ? (
                   <Loader2 size={16} className="animate-spin" />
@@ -211,74 +276,71 @@ export function TrackDetailPage() {
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="rounded-3xl border border-ink-700/70 bg-ink-850/60 p-5 sm:p-7">
-          <div className="mb-4 flex items-center gap-2 text-base font-bold text-cream">
-            <ScrollText size={18} className="text-amber-400" />
-            歌词
-          </div>
-          <LyricsView
-            parsed={parsed}
-            loading={lyricsLoading}
-            error={lyricsError}
-            currentTime={isCurrent ? currentTime : null}
-            onSeek={isCurrent ? (t) => usePlayer.getState().seek(t) : undefined}
-            variant="page"
-            className="max-h-[560px] overflow-y-auto"
-          />
-        </section>
+      {lyricsFirst ? (
+        <>
+          <section className="mx-auto max-w-4xl rounded-3xl border border-ink-700/70 bg-ink-850/60 p-5 sm:p-7">
+            <div className="mb-4 flex items-center gap-2 text-base font-bold text-cream">
+              <ScrollText size={18} className="text-amber-400" />
+              歌词
+            </div>
+            <LyricsView
+              parsed={parsed}
+              loading={lyricsLoading}
+              error={lyricsError}
+              currentTime={isCurrent ? currentTime : null}
+              onSeek={isCurrent ? (t) => usePlayer.getState().seek(t) : undefined}
+              variant="page"
+              fontSize={lyricFontSize}
+              className="max-h-[70vh] overflow-y-auto"
+            />
+          </section>
 
-        <aside className="space-y-4">
-          <section className="rounded-3xl border border-ink-700/70 bg-ink-850/60 p-5">
+          <section className="mx-auto mt-6 max-w-4xl rounded-3xl border border-ink-700/70 bg-ink-850/60 p-5 sm:p-7">
             <h2 className="mb-2 flex items-center gap-2 text-base font-bold text-cream">
               <Music2 size={17} className="text-amber-400" />
               歌曲信息
             </h2>
-            <dl>
-              <InfoRow label="专辑">
-                <Link
-                  to={`/albums/${encodeURIComponent(track.album_id)}`}
-                  className="transition hover:text-amber-300 hover:underline underline-offset-2"
-                >
-                  {track.album_title}
-                </Link>
-              </InfoRow>
-              <InfoRow label="歌手">
-                <ArtistLinks track={track} />
-              </InfoRow>
-              <InfoRow label="时长">{formatDuration(track.duration_ms)}</InfoRow>
-              <InfoRow label="音质">{qualityLabel(track) || '未知'}</InfoRow>
-              {audioInfoLine(track) ? (
-                <InfoRow label="音频参数">
-                  <span className="break-words">{audioInfoLine(track)}</span>
-                </InfoRow>
-              ) : null}
-              {track.year ? <InfoRow label="年份">{track.year}</InfoRow> : null}
-              {track.genre ? (
-                <InfoRow label="流派">
-                  <span className="inline-flex items-center gap-1">
-                    <Tag size={12} />
-                    {track.genre}
-                  </span>
-                </InfoRow>
-              ) : null}
-              <InfoRow label="添加时间">{formatDate(track.created_at)}</InfoRow>
-              {track.library_name || track.rel_path ? (
-                <InfoRow label="位置">
-                  <span className="flex items-start justify-end gap-1.5">
-                    <MapPin size={13} className="mt-1 flex-none text-amber-400/80" />
-                    <span className="min-w-0 break-all text-xs leading-relaxed">
-                      {track.library_name ? <span className="font-medium text-cream">{track.library_name}</span> : null}
-                      {track.library_name && track.rel_path ? <span className="text-mute"> / </span> : null}
-                      {track.rel_path ? <span className="font-mono text-[11px] text-sand/90">{track.rel_path}</span> : null}
-                    </span>
-                  </span>
-                </InfoRow>
-              ) : null}
-            </dl>
+            <dl className="grid gap-x-8 sm:grid-cols-2">{infoRows}</dl>
           </section>
-        </aside>
-      </div>
+        </>
+      ) : (
+        <div className={compact ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]'}>
+          <section
+            className={`rounded-3xl border border-ink-700/70 bg-ink-850/60 ${
+              compact ? 'rounded-2xl p-4 sm:p-5' : 'p-5 sm:p-7'
+            }`}
+          >
+            <div className={`${compact ? 'mb-3' : 'mb-4'} flex items-center gap-2 text-base font-bold text-cream`}>
+              <ScrollText size={18} className="text-amber-400" />
+              歌词
+            </div>
+            <LyricsView
+              parsed={parsed}
+              loading={lyricsLoading}
+              error={lyricsError}
+              currentTime={isCurrent ? currentTime : null}
+              onSeek={isCurrent ? (t) => usePlayer.getState().seek(t) : undefined}
+              variant="page"
+              fontSize={lyricFontSize}
+              className={compact ? 'max-h-[420px] overflow-y-auto' : 'max-h-[560px] overflow-y-auto'}
+            />
+          </section>
+
+          <aside className="space-y-4">
+            <section
+              className={`rounded-3xl border border-ink-700/70 bg-ink-850/60 ${
+                compact ? 'rounded-2xl p-4' : 'p-5'
+              }`}
+            >
+              <h2 className={`${compact ? 'mb-1.5' : 'mb-2'} flex items-center gap-2 text-base font-bold text-cream`}>
+                <Music2 size={17} className="text-amber-400" />
+                歌曲信息
+              </h2>
+              <dl>{infoRows}</dl>
+            </section>
+          </aside>
+        </div>
+      )}
     </div>
   )
 }

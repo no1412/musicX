@@ -7,9 +7,42 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+// 媒体库自动扫描频率的合法取值。
+const (
+	ScanFrequencyOff      = "off"
+	ScanFrequencyRealtime = "realtime"
+	ScanFrequency30m      = "30m"
+	ScanFrequency6h       = "6h"
+	ScanFrequency12h      = "12h"
+	ScanFrequency24h      = "24h"
+)
+
+var scanFrequencyIntervals = map[string]time.Duration{
+	ScanFrequency30m: 30 * time.Minute,
+	ScanFrequency6h:  6 * time.Hour,
+	ScanFrequency12h: 12 * time.Hour,
+	ScanFrequency24h: 24 * time.Hour,
+}
+
+// ValidScanFrequency reports whether v is one of the supported scan frequencies.
+func ValidScanFrequency(v string) bool {
+	if v == ScanFrequencyOff || v == ScanFrequencyRealtime {
+		return true
+	}
+	_, ok := scanFrequencyIntervals[v]
+	return ok
+}
+
+// ScanFrequencyInterval returns the fixed interval for periodic frequencies.
+// It returns 0 for off, realtime and unknown values.
+func ScanFrequencyInterval(v string) time.Duration {
+	return scanFrequencyIntervals[v]
+}
 
 // accessibleSQL returns a SQL predicate limiting rows alias.library_id to the caller's grants.
 // Admins see every library. Placeholders are always positional (?) for portability.
@@ -21,7 +54,7 @@ func accessibleSQL(a Access, alias string) (string, []any) {
 }
 
 func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT l.id, l.name, l.root_path, l.created_at, l.updated_at,
+	rows, err := s.read.QueryContext(ctx, `SELECT l.id, l.name, l.root_path, l.created_at, l.updated_at, l.scan_frequency,
 		(SELECT COUNT(1) FROM tracks t WHERE t.library_id = l.id AND t.missing = 0)
 		FROM libraries l ORDER BY l.created_at ASC`)
 	if err != nil {
@@ -32,7 +65,7 @@ func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
 	index := map[string]int{}
 	for rows.Next() {
 		var l Library
-		if err := rows.Scan(&l.ID, &l.Name, &l.RootPath, &l.CreatedAt, &l.UpdatedAt, &l.TrackCount); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.RootPath, &l.CreatedAt, &l.UpdatedAt, &l.ScanFrequency, &l.TrackCount); err != nil {
 			return nil, err
 		}
 		l.UserIDs = []string{}
@@ -124,7 +157,14 @@ func validateNewRoot(ctx context.Context, q interface {
 	return rows.Err()
 }
 
-func (s *Store) CreateLibrary(ctx context.Context, name, rootPath string) (*Library, error) {
+func (s *Store) CreateLibrary(ctx context.Context, name, rootPath string, scanFrequency ...string) (*Library, error) {
+	frequency := ScanFrequencyOff
+	if len(scanFrequency) > 0 && strings.TrimSpace(scanFrequency[0]) != "" {
+		frequency = strings.TrimSpace(scanFrequency[0])
+	}
+	if !ValidScanFrequency(frequency) {
+		return nil, invalidf("扫描频率无效，可选值：off、realtime、30m、6h、12h、24h")
+	}
 	abs, err := filepath.Abs(rootPath)
 	if err != nil {
 		return nil, err
@@ -134,12 +174,12 @@ func (s *Store) CreateLibrary(ctx context.Context, name, rootPath string) (*Libr
 		return nil, err
 	}
 	now := NowMS()
-	l := &Library{ID: uuid.NewString(), Name: strings.TrimSpace(name), RootPath: abs, UserIDs: []string{}, CreatedAt: now, UpdatedAt: now}
+	l := &Library{ID: uuid.NewString(), Name: strings.TrimSpace(name), RootPath: abs, UserIDs: []string{}, CreatedAt: now, UpdatedAt: now, ScanFrequency: frequency}
 	if l.Name == "" {
 		l.Name = filepath.Base(abs)
 	}
-	_, err = s.write.ExecContext(ctx, `INSERT INTO libraries(id, name, root_path, created_at, updated_at) VALUES(?, ?, ?, ?, ?)`,
-		l.ID, l.Name, l.RootPath, now, now)
+	_, err = s.write.ExecContext(ctx, `INSERT INTO libraries(id, name, root_path, scan_frequency, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
+		l.ID, l.Name, l.RootPath, l.ScanFrequency, now, now)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return nil, ErrConflict
@@ -158,6 +198,22 @@ func (s *Store) UpdateLibrary(ctx context.Context, id, name string) (*Library, e
 		return nil, invalidf("媒体库名称不能超过 80 个字符")
 	}
 	res, err := s.write.ExecContext(ctx, `UPDATE libraries SET name = ?, updated_at = ? WHERE id = ?`, name, NowMS(), id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetLibrary(ctx, id)
+}
+
+// UpdateLibraryFrequency changes how often a library is scanned automatically.
+func (s *Store) UpdateLibraryFrequency(ctx context.Context, id, frequency string) (*Library, error) {
+	frequency = strings.TrimSpace(frequency)
+	if !ValidScanFrequency(frequency) {
+		return nil, invalidf("扫描频率无效，可选值：off、realtime、30m、6h、12h、24h")
+	}
+	res, err := s.write.ExecContext(ctx, `UPDATE libraries SET scan_frequency = ?, updated_at = ? WHERE id = ?`, frequency, NowMS(), id)
 	if err != nil {
 		return nil, err
 	}

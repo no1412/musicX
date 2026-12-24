@@ -351,6 +351,11 @@ type scanListResponse struct {
 	ActiveLibrary string          `json:"active_library"`
 }
 
+type scanAllResponse struct {
+	Items []store.ScanJob `json:"items"`
+	Count int             `json:"count"`
+}
+
 type backupInfoResponse struct {
 	Name      string `json:"name"`
 	SizeBytes int64  `json:"size_bytes"`

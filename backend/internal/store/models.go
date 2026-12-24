@@ -20,14 +20,15 @@ type User struct {
 }
 
 type Library struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	RootPath   string   `json:"root_path"`
-	TrackCount int      `json:"track_count"`
-	UserIDs    []string `json:"user_ids"`
-	CreatedAt  int64    `json:"created_at"`
-	UpdatedAt  int64    `json:"updated_at"`
-	Scanning   bool     `json:"scanning"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	RootPath      string   `json:"root_path"`
+	TrackCount    int      `json:"track_count"`
+	UserIDs       []string `json:"user_ids"`
+	CreatedAt     int64    `json:"created_at"`
+	UpdatedAt     int64    `json:"updated_at"`
+	Scanning      bool     `json:"scanning"`
+	ScanFrequency string   `json:"scan_frequency"`
 }
 
 type Track struct {

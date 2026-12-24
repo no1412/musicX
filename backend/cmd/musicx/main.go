@@ -114,6 +114,12 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	}
 
+	// Start the automatic scan scheduler (periodic + realtime library watchers).
+	scheduler := media.NewScheduler(st, scanner, log)
+	srv.SetLibraryChangeNotifier(scheduler.Notify)
+	scheduler.Start()
+	defer scheduler.Close()
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
