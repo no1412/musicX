@@ -55,26 +55,43 @@ fun SearchScreen(
 ) {
     val container = LocalAppContainer.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var query by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<SearchResult?>(null) }
+    val holder = container.searchState
+    var query by remember { mutableStateOf(holder.query) }
+    var result by remember { mutableStateOf(holder.result) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var recents by remember { mutableStateOf(container.prefs.recentSearches) }
     var searchNonce by remember { mutableStateOf(0) }
-    var filter by remember { mutableStateOf(0) }
+    var filter by remember { mutableStateOf(holder.filter) }
 
     LaunchedEffect(query, searchNonce) {
+        holder.query = query
         val q = query.trim()
         if (q.isEmpty()) {
             result = null
+            holder.result = null
+            holder.lastQuery = ""
             loading = false
             error = null
             return@LaunchedEffect
         }
+        // Returning from another screen restores the cached result immediately.
+        if (searchNonce == 0 && holder.lastQuery == q && holder.result != null) {
+            result = holder.result
+            loading = false
+            error = null
+            recents = container.prefs.recentSearches
+            return@LaunchedEffect
+        }
+        result = null
         loading = true
+        error = null
         delay(350)
         try {
-            result = container.api.search(q)
+            val res = container.api.search(q)
+            result = res
+            holder.result = res
+            holder.lastQuery = q
             error = null
             container.prefs.addRecentSearch(q)
             recents = container.prefs.recentSearches
@@ -159,7 +176,10 @@ fun SearchScreen(
                             listOf("全部", "歌曲", "专辑", "歌手").forEachIndexed { index, label ->
                                 FilterChip(
                                     selected = filter == index,
-                                    onClick = { filter = index },
+                                    onClick = {
+                                        filter = index
+                                        holder.filter = index
+                                    },
                                     label = { Text(label) },
                                 )
                             }
