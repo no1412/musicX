@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,6 +77,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -93,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicx.app.playback.RepeatMode
 import com.musicx.app.playback.SourceMode
 import com.musicx.app.ui.LrcLine
@@ -167,7 +170,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val playerSize = minOf(maxWidth - 40.dp, maxHeight * 0.42f).coerceAtLeast(190.dp)
+        val playerSize = minOf(maxWidth - 32.dp, maxHeight * 0.48f).coerceAtLeast(200.dp)
         val swipeThreshold = with(density) { 88.dp.toPx() }
         var dragOffset by remember(trackId) { mutableStateOf(0f) }
 
@@ -203,7 +206,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -220,6 +223,8 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 Spacer(Modifier.width(48.dp))
             }
             Spacer(Modifier.height(4.dp))
+
+            Spacer(Modifier.weight(1f))
 
             if (!showLyrics) {
                 VinylRecordPlayer(
@@ -506,7 +511,7 @@ private fun VinylRecordPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recordSize = playerSize * 0.84f
+    val recordSize = playerSize * 0.90f
     val labelSize = recordSize * 0.52f
     val spindleSize = recordSize * 0.05f
     val armAngle by animateFloatAsState(
@@ -514,55 +519,52 @@ private fun VinylRecordPlayer(
         animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "tonearmAngle",
     )
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
-        modifier = modifier.size(playerSize).clickable(onClick = onClick),
+        modifier = modifier
+            .size(playerSize)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .size(recordSize)
-                .shadow(18.dp, CircleShape)
+                .shadow(8.dp, CircleShape)
                 .clip(CircleShape)
-                .background(Color(0xFF121215))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
+                .background(Color(0xFF141416))
+                .border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape),
         ) {
             Canvas(Modifier.matchParentSize()) {
                 val radius = size.minDimension / 2f
                 val mid = center
-                drawCircle(Color(0xFF1B1B1F), radius = radius, center = mid)
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.07f),
-                    radius = radius * 0.985f,
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF232327), Color(0xFF121214)),
+                        center = mid,
+                        radius = radius,
+                    ),
+                    radius = radius,
                     center = mid,
-                    style = Stroke(width = 1.2.dp.toPx()),
                 )
-                var grooveRadius = radius * 0.88f
-                var index = 0
-                while (grooveRadius > radius * 0.54f) {
+                // A few minimal groove rings keep the vinyl look without busy texture.
+                for (factor in listOf(0.86f, 0.78f, 0.70f, 0.62f)) {
                     drawCircle(
-                        color = Color.White.copy(alpha = if (index % 3 == 0) 0.065f else 0.03f),
-                        radius = grooveRadius,
+                        color = Color.White.copy(alpha = 0.045f),
+                        radius = radius * factor,
                         center = mid,
                         style = Stroke(width = 1.dp.toPx()),
                     )
-                    grooveRadius -= radius * 0.045f
-                    index++
                 }
-                drawArc(
-                    color = Color.White.copy(alpha = 0.045f),
-                    startAngle = -55f,
-                    sweepAngle = 50f,
-                    useCenter = false,
-                    topLeft = Offset(mid.x - radius * 0.9f, mid.y - radius * 0.9f),
-                    size = Size(radius * 1.8f, radius * 1.8f),
-                    style = Stroke(width = radius * 0.2f, cap = StrokeCap.Round),
-                )
             }
             Box(
                 modifier = Modifier.align(Alignment.Center).size(labelSize).clip(CircleShape),
             ) {
                 CoverImage(url = coverUrl, modifier = Modifier.fillMaxSize(), corner = 0.dp)
-                Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape))
+                Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape))
             }
             Box(
                 modifier = Modifier
@@ -582,7 +584,7 @@ private fun VinylRecordPlayer(
 private fun DrawScope.drawTonearm(angleDeg: Float) {
     val s = size.minDimension
     val pivot = Offset(s * 0.80f, s * 0.14f)
-    val armLength = s * 0.46f
+    val armLength = s * 0.42f
     val armWidth = s * 0.018f
 
     rotate(degrees = angleDeg, pivot = pivot) {
@@ -669,21 +671,33 @@ private fun LyricsPanel(
                     Text(
                         "暂无歌词",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onShowRecord,
+                            ),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(top = 40.dp, bottom = 16.dp, start = 8.dp, end = 8.dp),
+                            .padding(top = 44.dp, bottom = 16.dp, start = 8.dp, end = 8.dp),
                     ) {
                         Text(
                             plain,
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onShowRecord,
+                                ),
                         )
                     }
                 }
@@ -701,6 +715,7 @@ private fun LyricsPanel(
                     currentIndex = currentIndex,
                     listState = listState,
                     onUserScroll = { lastUserScrollAt[0] = System.currentTimeMillis() },
+                    onLineClick = onShowRecord,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -712,7 +727,11 @@ private fun LyricsPanel(
                 .padding(top = 2.dp, end = 2.dp)
                 .clip(RoundedCornerShape(50))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
-                .clickable(onClick = onShowRecord)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onShowRecord,
+                )
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -738,6 +757,7 @@ private fun SyncedLyricsList(
     currentIndex: Int,
     listState: LazyListState,
     onUserScroll: () -> Unit,
+    onLineClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -752,19 +772,31 @@ private fun SyncedLyricsList(
                 }
             }
         },
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 42.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 44.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         itemsIndexed(lines) { index, line ->
             val active = index == currentIndex
+            val interactionSource = remember { MutableInteractionSource() }
             Text(
                 text = line.text.ifBlank { "♪" },
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                style = if (active) {
+                    MaterialTheme.typography.titleMedium.copy(fontSize = 21.sp, lineHeight = 29.sp)
+                } else {
+                    MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp)
+                },
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onLineClick,
+                    )
+                    .padding(vertical = 2.dp),
             )
         }
     }
