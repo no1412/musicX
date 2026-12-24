@@ -125,6 +125,23 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 不要在真实账号上做收藏、进度、歌单、历史等写操作测试。请管理员创建临时普通测试用户，测试完成后按项目规范删除临时用户/测试数据，避免污染线上数据。
 
+### 设备端集成测试（可选）
+
+`android/app/src/androidTest` 内置两个需要临时测试账号参数的设备端测试，缺少参数时会自动跳过，不影响默认构建：
+
+- `HeadlessPlaybackTest`：不启动 Activity，直接验证连接/登录/Cookie、首页接口、原生流播放与 seek、暂停恢复、APE 转码流播放与逻辑时间轴 seek，以及按 Home 后后台继续播放、`PlaybackService` 运行、MediaSession 注册和带歌曲标题的媒体通知。
+- `DeviceIntegrationTest`：Compose UI 端到端测试，覆盖服务器配置、登录、搜索、播放、两类播放源以及后台播放。
+
+```powershell
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb install -r app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb shell am instrument -w -e class com.musicx.app.HeadlessPlaybackTest `
+  -e mxServer http://192.168.1.12:8008 -e mxUser <临时用户> -e mxPass <密码> `
+  com.musicx.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+部分小米/红米机型需要先在开发者选项中开启「USB安装」与「USB调试（安全设置）」，否则设备端 UI 自动化测试的 Activity 启动或输入注入会被系统拦截。
+
 ## 已知限制
 
 - 局域网 HTTP 明文传输会暴露会话 Cookie，建议仅在可信内网使用，或通过 HTTPS 反向代理。

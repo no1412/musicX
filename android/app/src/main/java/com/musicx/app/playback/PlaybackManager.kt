@@ -621,6 +621,7 @@ class PlaybackManager(
         // Transcode streams cannot seek natively on a cache miss. Re-request with a start offset.
         seekJob?.cancel()
         val wantPlay = exo.playWhenReady
+        _state.update { it.copy(positionMs = target, error = null, isPlaying = false, isLoading = true) }
         seekJob = scope.launch {
             delay(120)
             retryJob?.cancel()
