@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import com.musicx.app.core.model.AlbumSummary
 import com.musicx.app.core.model.ArtistSummary
 import com.musicx.app.core.model.Track
+import com.musicx.app.playback.QueueSource
+import com.musicx.app.playback.QueueSourceKind
 import com.musicx.app.ui.components.AlbumCard
 import com.musicx.app.ui.components.CoverImage
 import com.musicx.app.ui.components.EmptyBox
@@ -222,7 +224,18 @@ private fun TracksTab(query: String, onOpenNowPlaying: () -> Unit) {
                     track = track,
                     showCover = true,
                     onClick = {
-                        container.playback.playTracks(items.toList(), index)
+                        container.playback.playTracks(
+                            tracks = items.toList(),
+                            startIndex = index,
+                            source = QueueSource(
+                                kind = QueueSourceKind.Tracks,
+                                nextPage = page + 1,
+                                pageSize = 60,
+                                total = total,
+                                query = query.trim().ifEmpty { null },
+                                sort = sort,
+                            ),
+                        )
                         onOpenNowPlaying()
                     },
                 )

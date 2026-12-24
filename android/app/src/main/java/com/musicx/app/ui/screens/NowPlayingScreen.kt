@@ -6,7 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -83,9 +84,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -93,7 +94,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -110,11 +110,13 @@ import com.musicx.app.ui.LrcParser
 import com.musicx.app.ui.components.AddToPlaylistSheet
 import com.musicx.app.ui.components.CoverImage
 import com.musicx.app.ui.components.EmptyBox
+import com.musicx.app.ui.components.LoadingBox
 import com.musicx.app.ui.components.LocalAppContainer
 import com.musicx.app.ui.components.SimpleSeekBar
 import com.musicx.app.ui.components.TrackInfoDialog
 import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
+import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +138,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     var showSleepTimer by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
     val queueListState = rememberLazyListState()
+    val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val current = state.current
     val trackId = current?.id
@@ -155,25 +158,28 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
     }
 
-    var backgroundBitmap by remember(trackId) { mutableStateOf<ImageBitmap?>(null) }
+    var backgroundSeed by remember(trackId) { mutableStateOf<Color?>(null) }
     LaunchedEffect(trackId) {
-        backgroundBitmap = null
+        backgroundSeed = null
         val id = trackId ?: return@LaunchedEffect
         val track = container.playback.state.value.current ?: return@LaunchedEffect
         if (!track.hasCover) return@LaunchedEffect
         val bytes = withContext(Dispatchers.IO) {
             container.api.coverBytes(trackCoverPath(id, 160))
         } ?: return@LaunchedEffect
-        val blurred = withContext(Dispatchers.Default) {
+        val rgb = withContext(Dispatchers.Default) {
             runCatching {
-                val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
-                val scaled = android.graphics.Bitmap.createScaledBitmap(source, 24, 24, true)
-                if (scaled !== source) source.recycle()
-                scaled
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                val palette = Palette.from(bitmap).clearFilters().maximumColorCount(16).generate()
+                val color = palette.dominantSwatch?.rgb
+                    ?: palette.vibrantSwatch?.rgb
+                    ?: palette.mutedSwatch?.rgb
+                bitmap.recycle()
+                color
             }.getOrNull()
         }
-        if (container.playback.state.value.current?.id == id && blurred != null) {
-            backgroundBitmap = blurred.asImageBitmap()
+        if (container.playback.state.value.current?.id == id && rgb != null) {
+            backgroundSeed = Color(rgb)
         }
     }
 
@@ -244,25 +250,17 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 }
             },
     ) {
-        val bgBitmap = backgroundBitmap
-        if (bgBitmap != null) {
-            Image(
-                bitmap = bgBitmap,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        val isDark = background.luminance() < 0.5f
+        val seed = backgroundSeed ?: MaterialTheme.colorScheme.surfaceVariant
+        val topTint = lerp(background, seed, if (isDark) 0.42f else 0.58f)
+        val midTint = lerp(background, seed, if (isDark) 0.28f else 0.36f)
+        val softTint = lerp(background, seed, 0.10f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            background.copy(alpha = 0.62f),
-                            background.copy(alpha = 0.78f),
-                            background.copy(alpha = 0.93f),
-                        ),
+                        listOf(topTint, midTint, softTint, background),
                     ),
                 ),
         )
@@ -471,11 +469,21 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
 
     if (showQueue) {
-        ModalBottomSheet(onDismissRequest = { showQueue = false }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueue = false },
+            sheetState = queueSheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.90f)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val totalLabel = if (state.queueTotal > state.queue.size) "${state.queue.size}/${state.queueTotal}" else "${state.queue.size}"
                     Text(
-                        "播放队列（${state.queue.size}）",
+                        "播放队列（$totalLabel）",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -493,7 +501,10 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 if (state.queue.isEmpty()) {
                     EmptyBox("队列为空")
                 } else {
-                    LazyColumn(Modifier.heightIn(max = 520.dp), state = queueListState) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        state = queueListState,
+                    ) {
                         itemsIndexed(state.queue, key = { index, t -> "${t.id}_$index" }) { index, qTrack ->
                             val isCurrent = index == state.index
                             val cover = remember(qTrack.id) {
@@ -526,6 +537,21 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                                 }
                                 IconButton(onClick = { container.playback.removeFromQueue(index) }) {
                                     Icon(Icons.Default.Close, contentDescription = "移除")
+                                }
+                            }
+                        }
+                        if (state.hasMoreQueue) {
+                            item(key = "queue_load_more") {
+                                LaunchedEffect(state.queue.size) {
+                                    if (!state.isLoadingMoreQueue) container.playback.loadMoreQueue()
+                                }
+                                if (state.isLoadingMoreQueue) {
+                                    LoadingBox()
+                                } else {
+                                    TextButton(
+                                        onClick = { container.playback.loadMoreQueue() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text("加载更多歌曲") }
                                 }
                             }
                         }

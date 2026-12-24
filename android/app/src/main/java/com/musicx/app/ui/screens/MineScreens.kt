@@ -54,6 +54,8 @@ import com.musicx.app.core.model.HistoryEntry
 import com.musicx.app.core.model.HistoryRanking
 import com.musicx.app.core.model.Track
 import com.musicx.app.core.model.User
+import com.musicx.app.playback.QueueSource
+import com.musicx.app.playback.QueueSourceKind
 import com.musicx.app.ui.components.AvatarImage
 import com.musicx.app.ui.components.EmptyBox
 import com.musicx.app.ui.components.ErrorBox
@@ -185,12 +187,18 @@ fun FavoritesScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ListHeader("我的收藏", onBack) {
             if (items.isNotEmpty()) {
+                val source = QueueSource(
+                    kind = QueueSourceKind.Favorites,
+                    nextPage = page + 1,
+                    pageSize = 60,
+                    total = total,
+                )
                 TextButton(onClick = {
-                    container.playback.playTracks(items.toList(), 0)
+                    container.playback.playTracks(items.toList(), 0, source = source)
                     onOpenNowPlaying()
                 }) { Text("播放全部") }
                 IconButton(onClick = {
-                    container.playback.playTracks(items.toList(), 0, shuffled = true)
+                    container.playback.playTracks(items.toList(), 0, shuffled = true, source = source)
                     onOpenNowPlaying()
                 }) { Icon(Icons.Default.Shuffle, contentDescription = "随机播放") }
             }
@@ -212,7 +220,16 @@ fun FavoritesScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
                     TrackRow(
                         track = track,
                         onClick = {
-                            container.playback.playTracks(items.toList(), index)
+                            container.playback.playTracks(
+                                items.toList(),
+                                index,
+                                source = QueueSource(
+                                    kind = QueueSourceKind.Favorites,
+                                    nextPage = page + 1,
+                                    pageSize = 60,
+                                    total = total,
+                                ),
+                            )
                             onOpenNowPlaying()
                         },
                         onFavoriteChanged = { fav ->
@@ -270,7 +287,16 @@ fun HistoryScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
         ListHeader("最近播放", onBack) {
             if (items.isNotEmpty()) {
                 TextButton(onClick = {
-                    container.playback.playTracks(items.map { it.track }, 0)
+                    container.playback.playTracks(
+                        items.map { it.track },
+                        0,
+                        source = QueueSource(
+                            kind = QueueSourceKind.History,
+                            nextPage = page + 1,
+                            pageSize = 60,
+                            total = total,
+                        ),
+                    )
                     onOpenNowPlaying()
                 }) { Text("播放全部") }
                 TextButton(onClick = { confirmClear = true }) { Text("清空", color = MaterialTheme.colorScheme.error) }
@@ -288,7 +314,16 @@ fun HistoryScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
                         subtitle = "播放于 ${formatDateTime(entry.playedAt)}" +
                             if (entry.msPlayed > 0) " · ${formatDuration(entry.msPlayed)}" else "",
                         onClick = {
-                            container.playback.playTracks(tracks, index)
+                            container.playback.playTracks(
+                                tracks,
+                                index,
+                                source = QueueSource(
+                                    kind = QueueSourceKind.History,
+                                    nextPage = page + 1,
+                                    pageSize = 60,
+                                    total = total,
+                                ),
+                            )
                             onOpenNowPlaying()
                         },
                     )
@@ -361,7 +396,16 @@ fun RankingsScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
         ListHeader("听歌排行", onBack) {
             if (items.isNotEmpty()) {
                 TextButton(onClick = {
-                    container.playback.playTracks(items.map { it.track }, 0)
+                    container.playback.playTracks(
+                        items.map { it.track },
+                        0,
+                        source = QueueSource(
+                            kind = QueueSourceKind.Rankings,
+                            nextPage = page + 1,
+                            pageSize = 60,
+                            total = total,
+                        ),
+                    )
                     onOpenNowPlaying()
                 }) { Text("播放全部") }
             }
@@ -391,7 +435,16 @@ fun RankingsScreen(onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
                             subtitle = "播放 ${ranking.playCount} 次" +
                                 if (ranking.totalMsPlayed > 0) " · 累计 ${formatDuration(ranking.totalMsPlayed)}" else "",
                             onClick = {
-                                container.playback.playTracks(items.map { it.track }, index)
+                                container.playback.playTracks(
+                                    items.map { it.track },
+                                    index,
+                                    source = QueueSource(
+                                        kind = QueueSourceKind.Rankings,
+                                        nextPage = page + 1,
+                                        pageSize = 60,
+                                        total = total,
+                                    ),
+                                )
                                 onOpenNowPlaying()
                             },
                         )

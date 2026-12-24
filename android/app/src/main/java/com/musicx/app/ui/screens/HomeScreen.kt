@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicx.app.core.model.HomeData
 import com.musicx.app.core.model.Track
+import com.musicx.app.playback.QueueSource
+import com.musicx.app.playback.QueueSourceKind
 import com.musicx.app.ui.components.AlbumCard
 import com.musicx.app.ui.components.CoverImage
 import com.musicx.app.ui.components.EmptyBox
@@ -144,14 +146,34 @@ fun HomeScreen(
                     item {
                         SectionHeader("最近添加") {
                             TextButton(onClick = {
-                                container.playback.playTracks(home.recentTracks, 0)
+                                container.playback.playTracks(
+                                    home.recentTracks,
+                                    0,
+                                    source = QueueSource(
+                                        kind = QueueSourceKind.Tracks,
+                                        nextPage = 2,
+                                        pageSize = 12,
+                                        total = home.stats.tracks,
+                                        sort = "recent",
+                                    ),
+                                )
                                 onOpenNowPlaying()
                             }) { Text("播放全部") }
                         }
                     }
                     itemsIndexed(home.recentTracks.take(6), key = { _, t -> "recent_${t.id}" }) { index, track ->
                         TrackRow(track = track, onClick = {
-                            container.playback.playTracks(home.recentTracks, index)
+                            container.playback.playTracks(
+                                home.recentTracks,
+                                index,
+                                source = QueueSource(
+                                    kind = QueueSourceKind.Tracks,
+                                    nextPage = 2,
+                                    pageSize = 12,
+                                    total = home.stats.tracks,
+                                    sort = "recent",
+                                ),
+                            )
                             onOpenNowPlaying()
                         })
                     }

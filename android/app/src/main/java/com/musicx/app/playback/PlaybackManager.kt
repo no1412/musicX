@@ -37,6 +37,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class RepeatMode { Off, All, One }
 
+enum class QueueSourceKind { Tracks, Favorites, History, Rankings }
+
+/**
+ * Describes how to fetch additional queue pages for a non-random source when the
+ * user scrolls to the bottom of the queue or playback approaches the loaded end.
+ */
+data class QueueSource(
+    val kind: QueueSourceKind,
+    val nextPage: Int,
+    val pageSize: Int,
+    val total: Int,
+    val query: String? = null,
+    val sort: String? = null,
+)
+
 data class PlaybackUiState(
     val current: Track? = null,
     val queue: List<Track> = emptyList(),
@@ -52,6 +67,9 @@ data class PlaybackUiState(
     val repeat: RepeatMode = RepeatMode.Off,
     val error: String? = null,
     val isLazy: Boolean = false,
+    val queueTotal: Int = 0,
+    val hasMoreQueue: Boolean = false,
+    val isLoadingMoreQueue: Boolean = false,
     val sleepTimerRemainingMs: Long = 0,
 )
 
@@ -157,6 +175,8 @@ class PlaybackManager(
     private var lazyTotal: Int = 0
     private var lazyLastPage: Int = 0
     private var lazyLoading: Boolean = false
+    private var queueSource: QueueSource? = null
+    private var queueLoadingMore: Boolean = false
     private var seekJob: Job? = null
     private var retryJob: Job? = null
     private var sleepJob: Job? = null
@@ -255,6 +275,9 @@ class PlaybackManager(
             lazySeed = snap.lazySeed
             lazyTotal = snap.lazyTotal
             lazyLastPage = snap.lazyLastPage
+            lazyLoading = false
+            queueSource = null
+            queueLoadingMore = false
             val mode = parseMode(snap.mode) ?: SourceResolver.modeFor(track.format)
             hasSource = false
             readyOnce = false
@@ -278,12 +301,18 @@ class PlaybackManager(
                 repeat = repeat,
                 error = null,
                 isLazy = lazySeed > 0,
+                queueTotal = if (lazySeed > 0) lazyTotal else snap.queue.size,
+                hasMoreQueue = lazySeed > 0 && snap.queue.size < lazyTotal,
+                isLoadingMoreQueue = false,
             )
         } else {
             originalQueue = emptyList()
             lazySeed = 0
             lazyTotal = 0
             lazyLastPage = 0
+            lazyLoading = false
+            queueSource = null
+            queueLoadingMore = false
             _state.value = PlaybackUiState(bitrateKbps = bitrate)
         }
     }
@@ -309,6 +338,9 @@ class PlaybackManager(
         lazySeed = 0
         lazyTotal = 0
         lazyLastPage = 0
+        lazyLoading = false
+        queueSource = null
+        queueLoadingMore = false
         artworkBytes = null
         _state.value = PlaybackUiState(bitrateKbps = prefs.bitrateKbps)
     }
@@ -342,6 +374,8 @@ class PlaybackManager(
         lazyTotal = 0
         lazyLastPage = 0
         lazyLoading = false
+        queueSource = null
+        queueLoadingMore = false
         artworkBytes = null
         suppressFlushTrackId = null
         completionHandled = false
@@ -436,7 +470,13 @@ class PlaybackManager(
 
     // --- queue / playback commands ---
 
-    fun playTracks(tracks: List<Track>, startIndex: Int, shuffled: Boolean = false, startAtMs: Long = 0) {
+    fun playTracks(
+        tracks: List<Track>,
+        startIndex: Int,
+        shuffled: Boolean = false,
+        startAtMs: Long = 0,
+        source: QueueSource? = null,
+    ) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val ordered: List<Track>
@@ -453,12 +493,18 @@ class PlaybackManager(
         lazySeed = 0
         lazyTotal = 0
         lazyLastPage = 0
+        lazyLoading = false
+        queueSource = source
+        queueLoadingMore = false
         _state.update {
             it.copy(
                 queue = ordered,
                 index = finalIndex,
                 shuffle = shuffled,
                 isLazy = false,
+                queueTotal = source?.total ?: ordered.size,
+                hasMoreQueue = source != null && ordered.size < source.total,
+                isLoadingMoreQueue = false,
             )
         }
         playAt(finalIndex, startAtMs)
@@ -482,12 +528,18 @@ class PlaybackManager(
                 lazySeed = res.seed
                 lazyTotal = res.total
                 lazyLastPage = 1
+                lazyLoading = false
+                queueSource = null
+                queueLoadingMore = false
                 _state.update {
                     it.copy(
                         queue = res.items,
                         index = 0,
                         shuffle = true,
                         isLazy = true,
+                        queueTotal = res.total,
+                        hasMoreQueue = res.items.size < res.total,
+                        isLoadingMoreQueue = false,
                         error = null,
                     )
                 }
@@ -704,9 +756,9 @@ class PlaybackManager(
             playAt(index + 1)
             return
         }
-        if (lazySeed > 0 && queue.size < lazyTotal) {
+        if (s.hasMoreQueue) {
             scope.launch {
-                loadNextLazyPage()
+                loadMoreInternal()
                 val newState = _state.value
                 if (newState.index < newState.queue.lastIndex) {
                     playAt(newState.index + 1)
@@ -747,6 +799,7 @@ class PlaybackManager(
                 lazyTotal = 0
                 lazyLastPage = 0
                 _state.update { it.copy(shuffle = false, isLazy = false) }
+                syncQueueMeta()
                 saveSnapshot()
                 return
             }
@@ -760,6 +813,7 @@ class PlaybackManager(
             val newIndex = if (current != null) 0 else 0
             _state.update { it.copy(queue = newQueue, index = newIndex, shuffle = true) }
         }
+        syncQueueMeta()
         saveSnapshot()
     }
 
@@ -784,6 +838,7 @@ class PlaybackManager(
             playAt(0)
         } else {
             _state.update { it.copy(queue = newQueue) }
+            syncQueueMeta()
             saveSnapshot()
         }
     }
@@ -799,6 +854,7 @@ class PlaybackManager(
         mutable.add(insertAt, track)
         originalQueue = originalQueue + track
         _state.update { it.copy(queue = mutable) }
+        syncQueueMeta()
         saveSnapshot()
     }
 
@@ -820,6 +876,7 @@ class PlaybackManager(
         } else {
             val newIndex = if (index < s.index) s.index - 1 else s.index
             _state.update { it.copy(queue = mutable, index = newIndex) }
+            syncQueueMeta()
             saveSnapshot()
         }
     }
@@ -859,8 +916,8 @@ class PlaybackManager(
                 else -> {
                     if (s.index < s.queue.lastIndex) {
                         playAt(s.index + 1)
-                    } else if (lazySeed > 0 && s.queue.size < lazyTotal) {
-                        loadNextLazyPage()
+                    } else if (s.hasMoreQueue) {
+                        loadMoreInternal()
                         val ns = _state.value
                         if (ns.index < ns.queue.lastIndex) playAt(ns.index + 1)
                         else if (s.repeat == RepeatMode.All && ns.queue.isNotEmpty()) playAt(0)
@@ -966,7 +1023,7 @@ class PlaybackManager(
                 reportProgressTick(pos, s.current, logicalDurationMs().let { if (it > 0) it else s.current.durationMs })
                 val now = System.currentTimeMillis()
                 if (now - lastSnapshotAt > 5000) saveSnapshot()
-                maybePreloadLazy()
+                maybePreloadQueue()
             }
         }
     }
@@ -1008,11 +1065,103 @@ class PlaybackManager(
         }
     }
 
-    private fun maybePreloadLazy() {
+    private fun syncQueueMeta() {
         val s = _state.value
-        if (lazySeed <= 0 || lazyLoading || s.queue.size >= lazyTotal) return
+        val source = queueSource
+        val total: Int
+        val hasMore: Boolean
+        when {
+            lazySeed > 0 -> {
+                total = lazyTotal
+                hasMore = s.queue.size < lazyTotal
+            }
+            source != null -> {
+                total = source.total
+                hasMore = s.queue.size < source.total
+            }
+            else -> {
+                total = s.queue.size
+                hasMore = false
+            }
+        }
+        _state.update { it.copy(queueTotal = total, hasMoreQueue = hasMore) }
+    }
+
+    /** Called by the queue sheet when the user scrolls near the bottom. */
+    fun loadMoreQueue() {
+        val s = _state.value
+        if (!s.hasMoreQueue || s.isLoadingMoreQueue) return
+        scope.launch { loadMoreInternal() }
+    }
+
+    private suspend fun loadMoreInternal(): Boolean {
+        if (queueLoadingMore) return false
+        if (lazySeed > 0) {
+            if (lazyLoading) return false
+            val before = _state.value.queue.size
+            loadNextLazyPage()
+            return _state.value.queue.size > before
+        }
+        val source = queueSource ?: return false
+        val currentState = _state.value
+        if (currentState.queue.size >= source.total) {
+            queueSource = null
+            syncQueueMeta()
+            return false
+        }
+        queueLoadingMore = true
+        _state.update { it.copy(isLoadingMoreQueue = true) }
+        return try {
+            val additions: List<Track> = when (source.kind) {
+                QueueSourceKind.Tracks -> api.tracks(
+                    page = source.nextPage,
+                    pageSize = source.pageSize,
+                    q = source.query,
+                    sort = source.sort,
+                ).items
+                QueueSourceKind.Favorites -> api.favorites(
+                    page = source.nextPage,
+                    pageSize = source.pageSize,
+                ).items
+                QueueSourceKind.History -> api.history(
+                    page = source.nextPage,
+                    pageSize = source.pageSize,
+                ).items.map { it.track }
+                QueueSourceKind.Rankings -> api.rankings(
+                    page = source.nextPage,
+                    pageSize = source.pageSize,
+                ).items.map { it.track }
+            }
+            if (additions.isEmpty()) {
+                queueSource = null
+                false
+            } else {
+                originalQueue = originalQueue + additions
+                queueSource = source.copy(nextPage = source.nextPage + 1)
+                _state.update { it.copy(queue = it.queue + additions) }
+                syncQueueMeta()
+                saveSnapshot()
+                true
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            false
+        } finally {
+            queueLoadingMore = false
+            _state.update { it.copy(isLoadingMoreQueue = false) }
+            syncQueueMeta()
+        }
+    }
+
+    private fun maybePreloadQueue() {
+        val s = _state.value
+        if (!s.hasMoreQueue || s.isLoadingMoreQueue) return
         if (s.index >= 0 && s.queue.size - s.index <= 6) {
-            scope.launch { loadNextLazyPage() }
+            if (lazySeed > 0) {
+                if (!lazyLoading) scope.launch { loadMoreInternal() }
+            } else if (queueSource != null && !queueLoadingMore) {
+                scope.launch { loadMoreInternal() }
+            }
         }
     }
 
@@ -1021,6 +1170,7 @@ class PlaybackManager(
         val s = _state.value
         if (s.queue.size >= lazyTotal) return
         lazyLoading = true
+        _state.update { it.copy(isLoadingMoreQueue = true) }
         try {
             val page = lazyLastPage + 1
             val res = api.randomTracks(page = page, pageSize = 50, seed = lazySeed)
@@ -1038,9 +1188,11 @@ class PlaybackManager(
                 lazyTotal = s.queue.size
             }
         } catch (_: Exception) {
-            // network failure: keep current queue; next tick will retry
+            // network failure: keep current queue; next tick/footer retry will try again
         } finally {
             lazyLoading = false
+            _state.update { it.copy(isLoadingMoreQueue = false) }
+            syncQueueMeta()
         }
     }
 
