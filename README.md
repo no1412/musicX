@@ -59,6 +59,8 @@
 │       └── store/           # SQLite 访问层与迁移
 ├── web/                     # React 前端（Vite）
 │   └── src/{components,hooks,lib,pages,stores}
+├── android/                 # 原生 Android 客户端（Kotlin + Compose + Media3）
+├── docs/android.md          # Android 客户端说明、构建与限制
 ├── docs/database.md         # 数据库表与字段说明（数据字典）
 ├── docs/screenshots/        # README 界面截图
 ├── Dockerfile
@@ -131,6 +133,14 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 ```
 
 `MUSICX_API_TARGET` 可覆盖开发代理目标地址。
+
+## Android 客户端
+
+仓库内 `android/` 目录提供原生 Android 客户端（包名 `com.musicx.app`，最低 Android 8.0 / API 26，编译目标 API 36），直接复用本文档描述的 `/api/v1`，无需修改服务端。
+
+- 支持登录、首页、歌曲/专辑/歌手浏览、搜索、收藏、歌单管理（含封面与排序）、历史/排行、后台播放与锁屏控制、断点续播、转码播放与逻辑进度拖动。
+- 不包含管理员后台与离线下载；详细功能、架构、构建命令和已知限制见 [docs/android.md](docs/android.md)。
+- 快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
 
 ## 环境变量
 

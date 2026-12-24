@@ -1,0 +1,134 @@
+# MusicX Android 客户端
+
+原生 Android 客户端（Kotlin + Jetpack Compose + Media3），直接复用现有 `/api/v1` 后端，不需要修改服务端。
+
+## 支持范围（v1）
+
+- 账号：配置服务器地址、登录、开放注册时注册、会话 Cookie 持久化、退出登录、修改昵称/头像/密码。
+- 浏览：首页统计/继续收听/最近添加/专辑/歌单、歌曲/专辑/歌手分页列表、专辑与歌手详情、全文搜索。
+- 播放：原生格式直连 `/stream`（Range/206 拖动），APE/WMA/DSF 等格式通过 `/transcode` 转码 MP3；转码流使用逻辑时间轴支持拖动（重新以 `start` 参数请求）。
+- 后台播放：`MediaSessionService` 前台服务、通知栏/锁屏媒体控制、音频焦点、耳机拔出暂停。
+- 队列：播放全部、随机播放全部（`/tracks/random` 懒加载分页扩展）、顺序/列表循环/单曲循环、随机播放、下一首播放、加入队列、队列移除；按「服务器 + 账号」保存本地快照，启动后恢复并保持暂停。
+- 个人数据：收藏、歌单创建/编辑/删除、添加/移除/上移下移排序、歌单封面（自动/歌曲/上传图片）、最近播放、听歌排行、清空历史、进度续播。
+- 设置：转码码率（跟随原文件/128/192/256/320 kbps）、主题（跟随系统/深色/浅色）、清除当前账号队列快照、清除最近搜索、更换服务器。
+- 暂不包含：管理员后台（媒体库扫描、用户管理、备份、转码缓存设置）、离线下载、同步歌词（v1 歌词为文本滚动展示）。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 语言/UI | Kotlin 2.2.21、Jetpack Compose（BOM 2025.12.01）、Material 3、Navigation Compose |
+| 播放 | AndroidX Media3 1.8.1（ExoPlayer + MediaSessionService + OkHttpDataSource） |
+| 网络 | OkHttp 4.12.0 + kotlinx.serialization JSON（SnakeCase 命名策略） |
+| 图片 | Coil 2.7.0 + `coil-svg`，与 API 共用带 Cookie 的 OkHttpClient |
+| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26 |
+| 依赖注入 | 手动容器 `AppContainer`（Application 级单例），无代码生成依赖 |
+
+包名：`com.musicx.app`。
+
+## 目录结构
+
+```text
+android/
+├── app/src/main/java/com/musicx/app/
+│   ├── MainActivity.kt / MusicXApp.kt
+│   ├── core/
+│   │   ├── AppContainer.kt / AppPrefs.kt / SessionManager.kt
+│   │   ├── model/Models.kt
+│   │   └── network/ApiClient.kt        # CookieJar、CSRF 拦截器、统一错误解析
+│   ├── playback/
+│   │   ├── PlaybackManager.kt          # ExoPlayer、逻辑时间轴、队列、进度上报、快照
+│   │   ├── PlaybackService.kt          # MediaSessionService
+│   │   ├── PlaybackSnapshotStore.kt
+│   │   └── SourceResolver.kt
+│   └── ui/
+│       ├── MusicXRoot.kt               # 认证路由 + 主导航（底部 Tab + 迷你播放条）
+│       ├── ImageUtils.kt               # 头像/封面裁剪压缩为 ≤512KB data URL
+│       ├── Format.kt / theme/Theme.kt
+│       ├── components/                 # TrackRow、AddToPlaylistSheet、CoverImage、MiniPlayer 等
+│       └── screens/                    # Auth/Home/Library/Search/Detail/Playlists/Mine/Settings/NowPlaying
+├── app/src/test/...                    # JVM 单元测试（来源判定、快照序列化、格式化）
+├── gradle/libs.versions.toml
+└── README 对应构建命令见下
+```
+
+## 关键实现说明
+
+### 鉴权与网络
+
+- 后端使用 HttpOnly Cookie 会话和 `X-Requested-With: MusicX` CSRF 头。客户端用持久化 `CookieJar` 保存 Cookie（应用私有 SharedPreferences），OkHttp 拦截器为所有非 GET/HEAD 请求统一附加 CSRF 头。
+- 统一处理错误信封 `{ "error": { "code", "message" } }`；非认证接口或 `/me` 返回 401 时触发全局会话失效：停止播放、清理图片缓存并返回登录页。
+- 允许局域网 HTTP 明文（`usesCleartextTraffic=true`）；应用私有数据关闭系统备份（`allowBackup=false`）。生产环境仍推荐 HTTPS 反向代理。
+
+### 播放源与转码逻辑时间轴
+
+- 原生格式：`mp3 / flac / m4a(mp4) / aac / ogg(oga/opus) / wav / webm` 请求 `/stream`，由 ExoPlayer 原生使用 Range/206 拖动。
+- 其余格式请求 `/transcode?format=mp3&bitrate=original|<kbps>&start=<秒>`。
+- 转码缓存未命中时响应是连续流，不支持 Range。客户端维护逻辑进度：
+  - 原生：`逻辑位置 = ExoPlayer 位置`
+  - 转码：`逻辑位置 = transcodeStart + ExoPlayer 相对位置`
+  - 时长以曲目元数据 `duration_ms` 为准。
+- 拖拽转码流：防抖后取消旧请求，以目标位置作为新的 `start` 参数重新创建 MediaItem，并以 `ForwardingPlayer` 包装后提供给 MediaSession，保证通知栏/锁屏/蓝牙的 seek 同样使用逻辑时间轴。
+- 原生播放失败自动降级转码一次；`429 transcode_busy` 自动重试（最多 3 次，间隔 2.5 秒）；`401/404/5xx` 给出明确错误文案；服务器默认单用户并发转码为 1，切歌/seek 时先停止旧连接。
+- 进度上报与原 Web 端一致：播放中满足条件时节流 `POST /progress`；达到 `min(20秒, 半首时长)` 时上报 `/played`；播完上报 `/progress 0` 与完成记录（已上报过则不重复记录历史）。
+- 通知栏/锁屏封面：由于系统媒体通知不经 OkHttp CookieJar，切换曲目前先用共享客户端下载封面字节并写入 `MediaMetadata.artworkData`。
+
+### 本地持久化
+
+- 播放队列快照文件：`filesDir/playback/snapshot_<server+user hash>.json`，包含队列、原始队列、索引、随机/循环、码率、逻辑进度、当前模式、转码偏移和懒加载随机种子；登录后只加载当前账号的快照，保持暂停不自动播放。
+- 退出登录/切换服务器会停止播放、保存快照（显式清除队列时除外）、清理 Cookie 与 Coil 图片缓存。
+- 其他设置（服务器地址、主题、转码码率、最近搜索）保存在应用私有 SharedPreferences。
+
+## 构建与运行
+
+### 环境要求
+
+- JDK 17（当前机器：`D:\soft\soft_64\Java\jdk-17.0.2`）
+- Android SDK Platform 36、Build-Tools 36.0.0、Platform-Tools
+- Android Studio 或命令行；Gradle 使用仓库自带 Wrapper（Gradle 8.13）
+- `android/local.properties` 配置 `sdk.dir`（已忽略，不提交）
+
+### 代理
+
+构建下载依赖需要访问 Google Maven、Maven Central 和 Gradle 发行包。代理配置建议放在用户目录 `~/.gradle/gradle.properties`（不要提交到仓库）：
+
+```properties
+systemProp.http.proxyHost=192.168.1.12
+systemProp.http.proxyPort=7890
+systemProp.https.proxyHost=192.168.1.12
+systemProp.https.proxyPort=7890
+systemProp.http.nonProxyHosts=localhost|127.0.0.1|192.168.1.*
+```
+
+首次下载 Wrapper 或从 IDE 同步时，也可在 Android Studio 的 HTTP Proxy 设置里配置同一代理。应用运行访问 MusicX 服务走局域网直连，不需要经过代理。
+
+### 命令
+
+```powershell
+cd android
+$env:JAVA_HOME='D:\soft\soft_64\Java\jdk-17.0.2'
+
+.\gradlew.bat :app:assembleDebug          # 产物 app/build/outputs/apk/debug/app-debug.apk
+.\gradlew.bat :app:testDebugUnitTest      # JVM 单元测试
+.\gradlew.bat :app:lintDebug              # Android Lint
+```
+
+安装到设备/模拟器：
+
+```powershell
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+模拟器访问宿主机本地服务用 `10.0.2.2:<端口>`，访问线上服务直接填 `http://192.168.1.12:8008`。真机需与服务器在同一局域网或 VPN。
+
+### 本地测试账号
+
+不要在真实账号上做收藏、进度、歌单、历史等写操作测试。请管理员创建临时普通测试用户，测试完成后按项目规范删除临时用户/测试数据，避免污染线上数据。
+
+## 已知限制
+
+- 局域网 HTTP 明文传输会暴露会话 Cookie，建议仅在可信内网使用，或通过 HTTPS 反向代理。
+- 转码流暂停时会保持连接；服务器默认单用户并发转码为 1，长时间暂停后继续播放如遇超时或 429 会自动重试。
+- 本地播放队列快照按账号隔离但未加密；共享设备上退出登录会停止播放并清理缓存，如需彻底清除可手动删除应用数据。
+- 客户端不含管理员功能；媒体库扫描、用户管理请在网页端操作。
+- 发布签名密钥需自行生成并妥善保管，仓库不包含任何 keystore。

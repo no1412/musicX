@@ -27,6 +27,18 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Android build output / local config
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+android/*.iml
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
 # Local skill credentials / runtime
 .opencode/skills/*/local.env
 .opencode/skills/*/runtime/
