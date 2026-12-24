@@ -84,12 +84,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -271,11 +274,11 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            val playerSize = minOf(maxWidth - 32.dp, maxHeight * 0.48f).coerceAtLeast(200.dp)
+            val playerSize = minOf(maxWidth - 24.dp, maxHeight * 0.50f).coerceAtLeast(200.dp)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -607,15 +610,21 @@ private fun VinylRecordPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recordSize = playerSize * 0.90f
-    val labelSize = recordSize * 0.52f
-    val spindleSize = recordSize * 0.05f
+    val recordCenterY = playerSize * 0.56f
+    val outerRadius = playerSize * 0.415f
+    val vinylRadius = playerSize * 0.385f
+    val labelSize = playerSize * 0.49f
+    val labelOffsetX = playerSize * 0.5f - labelSize / 2f
+    val labelOffsetY = recordCenterY - labelSize / 2f
+    // Reference style: tonearm pivots at the top center; playing rests on the record,
+    // pausing swings it up to the right and off the vinyl.
     val armAngle by animateFloatAsState(
-        targetValue = if (playing) 135f else 65f,
+        targetValue = if (playing) 0f else -30f,
         animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "tonearmAngle",
     )
     val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
             .size(playerSize)
@@ -624,54 +633,70 @@ private fun VinylRecordPlayer(
                 indication = null,
                 onClick = onClick,
             ),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopStart,
     ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width * 0.5f, size.height * 0.56f)
+            // Soft drop shadow and outer charcoal platter ring.
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.22f),
+                radius = outerRadius.toPx() + 2.dp.toPx(),
+                center = Offset(center.x, center.y + 3.dp.toPx()),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF303033), Color(0xFF1F1F22)),
+                    center = center,
+                    radius = outerRadius.toPx(),
+                ),
+                radius = outerRadius.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.06f),
+                radius = outerRadius.toPx(),
+                center = center,
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+            // Inner black vinyl disc.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF1B1B1E), Color(0xFF0B0B0D)),
+                    center = center,
+                    radius = vinylRadius.toPx(),
+                ),
+                radius = vinylRadius.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.45f),
+                radius = vinylRadius.toPx(),
+                center = center,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            // Subtle concentric grooves.
+            for (factor in listOf(0.94f, 0.88f, 0.82f, 0.76f, 0.70f)) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.045f),
+                    radius = vinylRadius.toPx() * factor,
+                    center = center,
+                    style = Stroke(width = 0.9.dp.toPx()),
+                )
+            }
+        }
+
+        // Album cover as the large circular center label.
         Box(
             modifier = Modifier
-                .size(recordSize)
-                .shadow(8.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color(0xFF141416))
-                .border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape),
+                .offset(x = labelOffsetX, y = labelOffsetY)
+                .size(labelSize)
+                .clip(CircleShape),
         ) {
-            Canvas(Modifier.matchParentSize()) {
-                val radius = size.minDimension / 2f
-                val mid = center
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF232327), Color(0xFF121214)),
-                        center = mid,
-                        radius = radius,
-                    ),
-                    radius = radius,
-                    center = mid,
-                )
-                // A few minimal groove rings keep the vinyl look without busy texture.
-                for (factor in listOf(0.86f, 0.78f, 0.70f, 0.62f)) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.045f),
-                        radius = radius * factor,
-                        center = mid,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier.align(Alignment.Center).size(labelSize).clip(CircleShape),
-            ) {
-                CoverImage(url = coverUrl, modifier = Modifier.fillMaxSize(), corner = 0.dp)
-                Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape))
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(spindleSize)
-                    .clip(CircleShape)
-                    .background(Color(0xFF09090B))
-                    .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
-            )
+            CoverImage(url = coverUrl, modifier = Modifier.fillMaxSize(), corner = 0.dp)
+            Box(Modifier.matchParentSize().border(1.5.dp, Color.Black.copy(alpha = 0.35f), CircleShape))
         }
-        Canvas(Modifier.matchParentSize()) {
+
+        Canvas(Modifier.fillMaxSize()) {
             drawTonearm(armAngle)
         }
     }
@@ -679,57 +704,81 @@ private fun VinylRecordPlayer(
 
 private fun DrawScope.drawTonearm(angleDeg: Float) {
     val s = size.minDimension
-    val pivot = Offset(s * 0.80f, s * 0.14f)
-    val armLength = s * 0.42f
-    val armWidth = s * 0.018f
+    val pivot = Offset(s * 0.50f, s * 0.045f)
+    val armWidth = s * 0.0135f
+    val tipX = pivot.x + s * 0.155f
+    val tipY = pivot.y + s * 0.29f
 
-    rotate(degrees = angleDeg, pivot = pivot) {
-        // Counterweight behind the pivot.
-        drawRoundRect(
-            color = Color(0xFF3F3F46),
-            topLeft = Offset(pivot.x - s * 0.095f, pivot.y - armWidth * 1.05f),
-            size = Size(s * 0.075f, armWidth * 2.1f),
-            cornerRadius = CornerRadius(armWidth * 0.8f),
-        )
-        // Arm shaft.
-        drawLine(
-            color = Color(0xFF3F3F46),
-            start = pivot,
-            end = Offset(pivot.x + armLength, pivot.y),
-            strokeWidth = armWidth * 1.9f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color(0xFFD4D4D8),
-            start = pivot,
-            end = Offset(pivot.x + armLength, pivot.y),
-            strokeWidth = armWidth,
-            cap = StrokeCap.Round,
-        )
-        // Headshell / cartridge at the tip.
-        drawRoundRect(
-            color = Color(0xFFE4E4E7),
-            topLeft = Offset(pivot.x + armLength - s * 0.035f, pivot.y - armWidth * 1.5f),
-            size = Size(s * 0.085f, armWidth * 3.0f),
-            cornerRadius = CornerRadius(armWidth * 1.2f),
-        )
-        drawRoundRect(
-            color = Color(0xFF27272A),
-            topLeft = Offset(pivot.x + armLength + s * 0.020f, pivot.y - armWidth * 0.9f),
-            size = Size(s * 0.028f, armWidth * 1.8f),
-            cornerRadius = CornerRadius(armWidth * 0.6f),
+    val armPath = Path().apply {
+        moveTo(pivot.x, pivot.y)
+        cubicTo(
+            pivot.x + s * 0.010f, pivot.y + s * 0.115f,
+            pivot.x + s * 0.070f, pivot.y + s * 0.200f,
+            tipX, tipY,
         )
     }
-    // Pivot base on top.
-    drawCircle(Color(0xFF27272A), radius = s * 0.055f, center = pivot)
-    drawCircle(Color(0xFF09090B), radius = s * 0.043f, center = pivot)
-    drawCircle(Color(0xFFA1A1AA), radius = s * 0.018f, center = pivot)
+
+    rotate(degrees = angleDeg, pivot = pivot) {
+        // Soft shadow under the arm.
+        translate(left = 1.5.dp.toPx(), top = 2.dp.toPx()) {
+            drawPath(
+                path = armPath,
+                color = Color.Black.copy(alpha = 0.35f),
+                style = Stroke(width = armWidth * 1.35f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        drawPath(
+            path = armPath,
+            color = Color(0xFFF2F2F3),
+            style = Stroke(width = armWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // White headshell / cartridge aligned with the arm direction (~62 degrees).
+        val tip = Offset(tipX, tipY)
+        rotate(degrees = 62f, pivot = tip) {
+            drawRoundRect(
+                color = Color(0xFFF2F2F3),
+                topLeft = Offset(tip.x - s * 0.018f, tip.y - armWidth * 0.95f),
+                size = Size(s * 0.082f, armWidth * 1.9f),
+                cornerRadius = CornerRadius(armWidth * 0.55f),
+            )
+            // Cartridge detail slots.
+            drawLine(
+                color = Color(0xFFBDBDC4),
+                start = Offset(tip.x + s * 0.032f, tip.y - armWidth * 0.65f),
+                end = Offset(tip.x + s * 0.032f, tip.y + armWidth * 0.65f),
+                strokeWidth = s * 0.004f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = Color(0xFFBDBDC4),
+                start = Offset(tip.x + s * 0.046f, tip.y - armWidth * 0.65f),
+                end = Offset(tip.x + s * 0.046f, tip.y + armWidth * 0.65f),
+                strokeWidth = s * 0.004f,
+                cap = StrokeCap.Round,
+            )
+            // Stylus tip.
+            drawLine(
+                color = Color(0xFFE4E4E7),
+                start = Offset(tip.x + s * 0.054f, tip.y),
+                end = Offset(tip.x + s * 0.070f, tip.y + s * 0.022f),
+                strokeWidth = s * 0.005f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+
+    // Pivot base and white knob on top.
+    drawCircle(Color.Black.copy(alpha = 0.30f), radius = s * 0.039f, center = Offset(pivot.x, pivot.y + 1.5.dp.toPx()))
+    drawCircle(Color(0xFF2B2B2F), radius = s * 0.038f, center = pivot)
     drawCircle(
-        color = Color(0xFF52525B),
-        radius = s * 0.055f,
+        color = Color.White.copy(alpha = 0.10f),
+        radius = s * 0.038f,
         center = pivot,
-        style = Stroke(width = s * 0.008f),
+        style = Stroke(width = 1.dp.toPx()),
     )
+    drawCircle(Color(0xFF141416), radius = s * 0.031f, center = pivot)
+    drawCircle(Color(0xFFEEEEEF), radius = s * 0.024f, center = pivot)
+    drawCircle(Color(0xFFC9C9CE), radius = s * 0.008f, center = pivot)
 }
 
 @Composable
