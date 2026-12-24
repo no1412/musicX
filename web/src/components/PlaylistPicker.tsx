@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListMusic, Plus } from 'lucide-react'
-import { errorMessage, get, post } from '../lib/api'
+import { errorMessage, get, post, qs } from '../lib/api'
 import { invalidatePlaylists } from '../lib/invalidate'
 import type { Paged, PlaylistSummary } from '../lib/types'
 import { useUI } from '../stores/ui'
@@ -16,12 +16,18 @@ export function PlaylistPicker() {
   const qc = useQueryClient()
   const [newName, setNewName] = useState('')
   const [added, setAdded] = useState<Record<string, string>>({})
+  const trackId = track?.id ?? ''
 
   const playlists = useQuery({
-    queryKey: ['playlists', 'picker'],
-    queryFn: () => get<Paged<PlaylistSummary>>('/playlists?page_size=200'),
+    queryKey: ['playlists', 'picker', trackId],
+    queryFn: () => get<Paged<PlaylistSummary>>(`/playlists${qs({ page_size: 200, track_id: trackId })}`),
     enabled: Boolean(track),
   })
+
+  useEffect(() => {
+    setAdded({})
+    setNewName('')
+  }, [trackId])
 
   const add = useMutation({
     mutationFn: ({ playlistId, playlistName, trackId }: { playlistId: string; playlistName: string; trackId: string }) =>
@@ -79,15 +85,16 @@ export function PlaylistPicker() {
       ) : (
         <div className="mb-4 max-h-64 space-y-1 overflow-y-auto pr-1">
           {items.map((p) => {
-            const done = Boolean(added[p.id])
+            const done = Boolean(added[p.id]) || Boolean(p.has_track)
             const pending = add.isPending && add.variables?.playlistId === p.id
             return (
               <button
                 key={p.id}
                 type="button"
                 disabled={done || add.isPending}
+                title={done ? '该歌曲已在此歌单中' : undefined}
                 onClick={() => add.mutate({ playlistId: p.id, playlistName: p.name, trackId: track.id })}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-ink-800 disabled:cursor-default disabled:hover:bg-transparent"
+                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-row-hover disabled:cursor-default disabled:hover:bg-transparent"
               >
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-cream">{p.name}</div>

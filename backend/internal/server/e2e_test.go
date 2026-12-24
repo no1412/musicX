@@ -1505,6 +1505,39 @@ func (e *e2e) verifyPlaylists(t *testing.T) {
 		t.Fatalf("admin home playlists = %d/%d, want 0/0", adminHome.Stats.Playlists, len(adminHome.Playlists))
 	}
 
+	// Adding a track does not move its playlist in the list, and track_id flags membership.
+	beforeAdd := getJSON[apiList[store.PlaylistSummary]](t, alice, "/playlists")
+	if len(beforeAdd.Items) != 2 || beforeAdd.Items[0].ID != p1.ID || beforeAdd.Items[1].ID != p2.ID {
+		t.Fatalf("playlist order before add = %+v", beforeAdd.Items)
+	}
+	memberships := getJSON[apiList[store.PlaylistSummary]](t, alice, "/playlists?track_id="+dawn.ID)
+	for _, p := range memberships.Items {
+		switch p.ID {
+		case p1.ID:
+			if !p.HasTrack {
+				t.Fatalf("p1 should report has_track for dawn: %+v", p)
+			}
+		case p2.ID:
+			if p.HasTrack {
+				t.Fatalf("p2 should not report has_track for dawn: %+v", p)
+			}
+		}
+	}
+	alice.mustStatus(http.StatusNoContent, "POST", "/playlists/"+p2.ID+"/tracks", map[string]any{"track_id": sunrise.ID})
+	afterAdd := getJSON[apiList[store.PlaylistSummary]](t, alice, "/playlists")
+	if len(afterAdd.Items) != 2 || afterAdd.Items[0].ID != p1.ID || afterAdd.Items[1].ID != p2.ID {
+		t.Fatalf("playlist order changed after adding track = %+v", afterAdd.Items)
+	}
+	sunriseMembership := getJSON[apiList[store.PlaylistSummary]](t, alice, "/playlists?track_id="+sunrise.ID)
+	for _, p := range sunriseMembership.Items {
+		if p.ID == p2.ID && !p.HasTrack {
+			t.Fatalf("p2 should report has_track after add: %+v", p)
+		}
+		if p.ID == p1.ID && p.HasTrack {
+			t.Fatalf("p1 should not report has_track for removed sunrise: %+v", p)
+		}
+	}
+
 	// Deleting a playlist.
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/playlists/"+p2.ID, nil)
 	alice.expectError(http.StatusNotFound, "not_found", "GET", "/playlists/"+p2.ID, nil)
@@ -1656,6 +1689,26 @@ func (e *e2e) verifyAdminMisc(t *testing.T) {
 	}
 	if me := e.bob.me(); len(me.Libraries) != 1 || me.Libraries[0].ID != sharedLib.ID || me.Libraries[0].RootPath != "" {
 		t.Fatalf("bob libraries after shared grant = %+v", me.Libraries)
+	}
+
+	// Existing libraries can grant/revoke all ordinary users from the library editor.
+	grantedExtra := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{
+		"grant_all_users": true,
+	}))
+	if len(grantedExtra.UserIDs) != 2 {
+		t.Fatalf("extra library grants after grant_all_users = %v", grantedExtra.UserIDs)
+	}
+	if me := alice.me(); len(me.Libraries) != 3 {
+		t.Fatalf("alice libraries after extra grant = %+v", me.Libraries)
+	}
+	revokedExtra := decodeBody[store.Library](t, admin.mustStatus(http.StatusOK, "PATCH", "/admin/libraries/"+extra.ID, map[string]any{
+		"grant_all_users": false,
+	}))
+	if len(revokedExtra.UserIDs) != 0 {
+		t.Fatalf("extra library grants after revoke = %v", revokedExtra.UserIDs)
+	}
+	if me := alice.me(); len(me.Libraries) != 2 {
+		t.Fatalf("alice libraries after extra revoke = %+v", me.Libraries)
 	}
 
 	// One-click scan-all queues every library and processes them sequentially.

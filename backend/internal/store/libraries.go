@@ -207,6 +207,40 @@ func (s *Store) UpdateLibrary(ctx context.Context, id, name string) (*Library, e
 	return s.GetLibrary(ctx, id)
 }
 
+// SetLibraryAllUsers grants or revokes a library for every non-admin user.
+func (s *Store) SetLibraryAllUsers(ctx context.Context, id string, grant bool) (*Library, error) {
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM libraries WHERE id = ?`, id).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		return nil, ErrNotFound
+	}
+	if grant {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO library_users(library_id, user_id, created_at)
+			SELECT ?, id, ? FROM users WHERE role != 'admin'`, id, NowMS()); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM library_users WHERE library_id = ?
+			AND user_id IN (SELECT id FROM users WHERE role != 'admin')`, id); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET updated_at = ? WHERE id = ?`, NowMS(), id); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetLibrary(ctx, id)
+}
+
 // UpdateLibraryFrequency changes how often a library is scanned automatically.
 func (s *Store) UpdateLibraryFrequency(ctx context.Context, id, frequency string) (*Library, error) {
 	frequency = strings.TrimSpace(frequency)

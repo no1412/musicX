@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { UserRound } from 'lucide-react'
 
 type AvatarUser = {
@@ -15,6 +15,9 @@ type AvatarUser = {
 export function UserAvatar({ user, className = 'h-9 w-9' }: { user: AvatarUser; className?: string }) {
   const [failed, setFailed] = useState(false)
   const avatar = user.avatar ?? ''
+  useEffect(() => {
+    setFailed(false)
+  }, [avatar])
   if (avatar && !failed) {
     return (
       <img

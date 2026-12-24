@@ -79,6 +79,8 @@ export interface PlaylistSummary {
   name: string
   description: string
   track_count: number
+  /** Present when listing playlists with a track_id filter; true if the track is already in this playlist. */
+  has_track?: boolean
   created_at: number
   updated_at: number
 }

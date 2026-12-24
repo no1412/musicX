@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, FolderOpen, Library as LibraryIcon, ListCh
 import { del, errorMessage, get, patch, post } from '../../lib/api'
 import { formatDateTime, formatTime, relativeTime } from '../../lib/format'
 import { invalidateLibrary } from '../../lib/invalidate'
-import type { Library, ScanDetail, ScanFrequency, ScanJob, ScanListResponse } from '../../lib/types'
+import type { Library, ScanDetail, ScanFrequency, ScanJob, ScanListResponse, User } from '../../lib/types'
 import { useUI } from '../../stores/ui'
 import { ConfirmDialog, EmptyState, ErrorState, Field, Modal, PageLoader, Spinner } from '../../components/ui'
 
@@ -106,21 +106,30 @@ function LibraryRow({
   lib,
   scanning,
   saving,
+  ordinaryUsers,
+  grantedUsers,
   onSaveName,
   onSaveFrequency,
+  onSaveGrantAll,
   onScan,
   onDelete,
 }: {
   lib: Library
   scanning: boolean
   saving: boolean
+  ordinaryUsers: number
+  grantedUsers: number
   onSaveName: (name: string) => Promise<boolean>
   onSaveFrequency: (frequency: ScanFrequency) => Promise<boolean>
+  onSaveGrantAll: (grant: boolean) => Promise<boolean>
   onScan: () => void
   onDelete: () => void
 }) {
   const [name, setName] = useState(lib.name)
   const [freq, setFreq] = useState<ScanFrequency>(lib.scan_frequency ?? 'off')
+  const grantRef = useRef<HTMLInputElement>(null)
+  const allGranted = ordinaryUsers > 0 && grantedUsers >= ordinaryUsers
+  const partialGrant = grantedUsers > 0 && !allGranted
 
   useEffect(() => {
     setName(lib.name)
@@ -128,6 +137,9 @@ function LibraryRow({
   useEffect(() => {
     setFreq(lib.scan_frequency ?? 'off')
   }, [lib.scan_frequency])
+  useEffect(() => {
+    if (grantRef.current) grantRef.current.indeterminate = partialGrant
+  }, [partialGrant])
 
   const trimmed = name.trim()
   const nameDirty = trimmed !== lib.name
@@ -190,15 +202,37 @@ function LibraryRow({
             </span>
             <span>添加于 {formatDateTime(lib.created_at)}</span>
             <span>
-              {lib.user_ids && lib.user_ids.length > 0
-                ? `已授权 ${lib.user_ids.length} 位普通用户`
-                : '未授权普通用户'}
+              {ordinaryUsers === 0
+                ? '还没有普通用户账号'
+                : grantedUsers === 0
+                  ? '仅管理员可用'
+                  : allGranted
+                    ? `已授权全部 ${ordinaryUsers} 位普通用户`
+                    : `已授权 ${grantedUsers} / ${ordinaryUsers} 位普通用户`}
             </span>
           </div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pl-[52px] lg:flex-none lg:pl-0">
+        <label
+          className="flex items-center gap-2 text-xs text-mute"
+          title={ordinaryUsers === 0 ? '还没有普通用户账号，请先在用户管理中创建' : '勾选后授权给所有普通用户；也可以在用户管理中单独分配'}
+        >
+          <input
+            ref={grantRef}
+            type="checkbox"
+            className="h-4 w-4 accent-amber-500"
+            checked={allGranted}
+            disabled={saving || ordinaryUsers === 0}
+            aria-label={`「${lib.name}」是否对所有普通用户可用`}
+            onChange={(e) => {
+              const next = e.target.checked
+              void onSaveGrantAll(next)
+            }}
+          />
+          <span className="whitespace-nowrap">普通用户可用</span>
+        </label>
         <label className="flex items-center gap-2 text-xs text-mute">
           <span className="whitespace-nowrap">自动扫描</span>
           <select
@@ -244,7 +278,7 @@ function LibraryRow({
   )
 }
 
-type LibraryUpdate = { id: string; name?: string; scan_frequency?: ScanFrequency }
+type LibraryUpdate = { id: string; name?: string; scan_frequency?: ScanFrequency; grant_all_users?: boolean }
 
 export function AdminLibrariesPage() {
   const qc = useQueryClient()
@@ -264,6 +298,13 @@ export function AdminLibrariesPage() {
     queryKey: ['admin', 'libraries'],
     queryFn: () => get<{ items: Library[] }>('/admin/libraries'),
   })
+
+  const users = useQuery({
+    queryKey: ['admin', 'users'],
+    queryFn: () => get<{ items: User[] }>('/admin/users'),
+  })
+
+  const ordinaryUsers = (users.data?.items ?? []).filter((u) => u.role !== 'admin')
 
   const scans = useQuery({
     queryKey: ['admin', 'scans'],
@@ -302,6 +343,7 @@ export function AdminLibrariesPage() {
   const refreshAdmin = () => {
     void qc.invalidateQueries({ queryKey: ['admin', 'libraries'] })
     void qc.invalidateQueries({ queryKey: ['admin', 'scans'] })
+    void qc.invalidateQueries({ queryKey: ['admin', 'users'] })
     void qc.invalidateQueries({ queryKey: ['me'] })
   }
 
@@ -329,10 +371,16 @@ export function AdminLibrariesPage() {
       const payload: Record<string, unknown> = {}
       if (vars.name !== undefined) payload.name = vars.name
       if (vars.scan_frequency !== undefined) payload.scan_frequency = vars.scan_frequency
+      if (vars.grant_all_users !== undefined) payload.grant_all_users = vars.grant_all_users
       return patch<Library>(`/admin/libraries/${encodeURIComponent(vars.id)}`, payload)
     },
     onSuccess: (lib, vars) => {
-      if (vars.scan_frequency !== undefined) {
+      if (vars.grant_all_users !== undefined) {
+        toast(
+          vars.grant_all_users ? `「${lib.name}」已授权给所有普通用户` : `已取消「${lib.name}」的普通用户授权`,
+          'success',
+        )
+      } else if (vars.scan_frequency !== undefined) {
         toast(`「${lib.name}」自动扫描已设为「${FREQUENCY_SHORT[lib.scan_frequency] ?? lib.scan_frequency}」`, 'success')
       } else {
         toast(`媒体库名称已更新为「${lib.name}」`, 'success')
@@ -424,12 +472,21 @@ export function AdminLibrariesPage() {
     }
   }
 
+  const saveGrantAllUsers = async (lib: Library, next: boolean): Promise<boolean> => {
+    try {
+      await update.mutateAsync({ id: lib.id, grant_all_users: next })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-cream">媒体库与扫描</h2>
-          <p className="mt-1 text-sm text-mute">媒体库只读挂载到容器内的目录（例如 /media/music），MusicX 不会修改或删除你的音乐文件；名称与自动扫描频率可直接在上方列表中修改</p>
+          <p className="mt-1 text-sm text-mute">媒体库只读挂载到容器内的目录（例如 /media/music），MusicX 不会修改或删除你的音乐文件；名称、普通用户授权与自动扫描频率可直接在上方列表中修改</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" onClick={refreshAdmin}>
@@ -487,8 +544,11 @@ export function AdminLibrariesPage() {
                 lib={lib}
                 scanning={libScanning}
                 saving={update.isPending && update.variables?.id === lib.id}
+                ordinaryUsers={ordinaryUsers.length}
+                grantedUsers={ordinaryUsers.filter((u) => (u.library_ids ?? []).includes(lib.id)).length}
                 onSaveName={(nextName) => saveName(lib, nextName)}
                 onSaveFrequency={(next) => saveFrequency(lib, next)}
+                onSaveGrantAll={(next) => saveGrantAllUsers(lib, next)}
                 onScan={() => startScan.mutate(lib.id)}
                 onDelete={() => setDeleteTarget(lib)}
               />

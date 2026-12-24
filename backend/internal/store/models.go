@@ -95,6 +95,7 @@ type PlaylistSummary struct {
 	Description  string `json:"description"`
 	TrackCount   int    `json:"track_count"`
 	CoverTrackID string `json:"-"`
+	HasTrack     bool   `json:"has_track"`
 	CreatedAt    int64  `json:"created_at"`
 	UpdatedAt    int64  `json:"updated_at"`
 }

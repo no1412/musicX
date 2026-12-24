@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { ListMusic, Trash2, X } from 'lucide-react'
+import { Crosshair, ListMusic, Trash2, X } from 'lucide-react'
 import { formatTime } from '../lib/format'
 import { usePlayer } from '../stores/player'
 import { useUI } from '../stores/ui'
@@ -15,9 +15,16 @@ export function QueuePanel() {
   const lazyTotal = usePlayer((s) => s.lazyTotal)
   const lazyLoading = usePlayer((s) => s.lazyLoading)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const rowRefs = useRef<Record<number, HTMLDivElement | null>>({})
   const hasMore = lazyTotal !== null && queue.length < lazyTotal
+  const currentTrack = index >= 0 ? queue[index] : undefined
 
   if (!open) return null
+
+  const scrollToCurrent = () => {
+    const row = rowRefs.current[index]
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -73,6 +80,10 @@ export function QueuePanel() {
               return (
                 <div
                   key={`${track.id}-${i}`}
+                  ref={(el) => {
+                    if (el) rowRefs.current[i] = el
+                    else delete rowRefs.current[i]
+                  }}
                   className={`group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition ${
                     isCurrent ? 'bg-row-hover' : 'hover:bg-row-hover'
                   }`}
@@ -123,6 +134,18 @@ export function QueuePanel() {
           </div>
         )}
       </div>
+      {currentTrack ? (
+        <button
+          type="button"
+          onClick={scrollToCurrent}
+          className="absolute bottom-24 right-4 z-10 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-ink-850/95 px-3.5 py-2 text-xs font-medium text-amber-200 shadow-xl backdrop-blur transition hover:border-amber-400 hover:bg-ink-800 md:bottom-28"
+          aria-label="定位当前播放歌曲"
+          title="定位当前播放歌曲"
+        >
+          <Crosshair size={14} />
+          定位当前播放
+        </button>
+      ) : null}
     </aside>
   )
 }

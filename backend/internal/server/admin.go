@@ -80,6 +80,7 @@ func (s *Server) handleAdminCreateLibrary(w http.ResponseWriter, r *http.Request
 type updateLibraryRequest struct {
 	Name          *string `json:"name"`
 	ScanFrequency *string `json:"scan_frequency"`
+	GrantAllUsers *bool   `json:"grant_all_users"`
 }
 
 func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +89,7 @@ func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if req.Name == nil && req.ScanFrequency == nil {
+	if req.Name == nil && req.ScanFrequency == nil && req.GrantAllUsers == nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", "没有可更新的内容")
 		return
 	}
@@ -111,6 +112,13 @@ func (s *Server) handleAdminUpdateLibrary(w http.ResponseWriter, r *http.Request
 	}
 	if req.ScanFrequency != nil {
 		lib, err = s.store.UpdateLibraryFrequency(r.Context(), id, strings.TrimSpace(*req.ScanFrequency))
+		if err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+	}
+	if req.GrantAllUsers != nil {
+		lib, err = s.store.SetLibraryAllUsers(r.Context(), id, *req.GrantAllUsers)
 		if err != nil {
 			s.writeStoreError(w, err)
 			return
@@ -231,6 +239,7 @@ type createUserRequest struct {
 	DisplayName string   `json:"display_name"`
 	Password    string   `json:"password"`
 	Role        string   `json:"role"`
+	Avatar      string   `json:"avatar"`
 	LibraryIDs  []string `json:"library_ids"`
 }
 
@@ -263,6 +272,10 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "weak_password", err.Error())
 		return
 	}
+	if msg := validateAvatar(req.Avatar); msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "创建账户失败")
@@ -276,6 +289,12 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeStoreError(w, err)
 		return
+	}
+	if req.Avatar != "" {
+		if _, err := s.store.SetUserAvatar(r.Context(), u.ID, req.Avatar); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "设置头像失败")
+			return
+		}
 	}
 	if len(req.LibraryIDs) > 0 && req.Role != "admin" {
 		if err := s.store.SetUserLibraries(r.Context(), u.ID, req.LibraryIDs); err != nil {
@@ -295,6 +314,7 @@ type updateUserRequest struct {
 	Role        *string   `json:"role"`
 	Disabled    *bool     `json:"disabled"`
 	Password    *string   `json:"password"`
+	Avatar      *string   `json:"avatar"`
 	LibraryIDs  *[]string `json:"library_ids"`
 }
 
@@ -315,6 +335,12 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		displayName = strings.TrimSpace(*req.DisplayName)
 		if displayName == "" || utf8.RuneCountInString(displayName) > 40 {
 			writeError(w, http.StatusBadRequest, "invalid_input", "昵称长度需为 1-40 个字符")
+			return
+		}
+	}
+	if req.Avatar != nil {
+		if msg := validateAvatar(*req.Avatar); msg != "" {
+			writeError(w, http.StatusBadRequest, "bad_request", msg)
 			return
 		}
 	}
@@ -355,6 +381,12 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.LibraryIDs != nil {
 		if err := s.store.SetUserLibraries(r.Context(), id, *req.LibraryIDs); err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+	}
+	if req.Avatar != nil {
+		if _, err := s.store.SetUserAvatar(r.Context(), id, *req.Avatar); err != nil {
 			s.writeStoreError(w, err)
 			return
 		}

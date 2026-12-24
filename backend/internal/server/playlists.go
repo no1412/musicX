@@ -10,10 +10,21 @@ import (
 func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	page, size := normalizePaging(r)
+	trackID := strings.TrimSpace(r.URL.Query().Get("track_id"))
 	items, total, err := s.store.ListPlaylistsPage(r.Context(), accessFromUser(u), u.ID, r.URL.Query().Get("q"), page, size)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
+	}
+	if trackID != "" {
+		membership, err := s.store.PlaylistTrackMembership(r.Context(), u.ID, trackID)
+		if err != nil {
+			s.writeStoreError(w, err)
+			return
+		}
+		for i := range items {
+			items[i].HasTrack = membership[items[i].ID]
+		}
 	}
 	writeJSON(w, http.StatusOK, pageResponse(items, total, page, size))
 }

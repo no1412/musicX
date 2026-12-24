@@ -392,11 +392,33 @@ func TestAdminProtectionAndSessionInvalidation(t *testing.T) {
 	admin.expectError(http.StatusBadRequest, "weak_password", "POST", "/admin/users", map[string]any{
 		"username": "carol", "password": "123", "role": "user",
 	})
+	admin.expectError(http.StatusBadRequest, "bad_request", "PATCH", "/admin/users/"+bob.ID, map[string]any{"avatar": "not-a-data-url"})
+	admin.expectError(http.StatusBadRequest, "bad_request", "POST", "/admin/users", map[string]any{
+		"username": "carol", "password": "carol12345", "role": "user", "avatar": "not-a-data-url",
+	})
+
+	// Admins can set and reset avatars for new and existing users.
+	managedAvatar := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte{137, 80, 78, 71, 13, 10, 26, 10})
+	data = admin.mustStatus(http.StatusOK, "PATCH", "/admin/users/"+bob.ID, map[string]any{"avatar": managedAvatar})
+	if updated := decodeBody[store.User](t, data); updated.Avatar != managedAvatar {
+		t.Fatalf("bob avatar after admin update = %q", updated.Avatar)
+	}
+	data = admin.mustStatus(http.StatusCreated, "POST", "/admin/users", map[string]any{
+		"username": "carol", "display_name": "Carol", "password": "carol12345", "role": "user", "avatar": managedAvatar,
+	})
+	carol := decodeBody[store.User](t, data)
+	if carol.Avatar != managedAvatar {
+		t.Fatalf("carol avatar after admin create = %q", carol.Avatar)
+	}
+	data = admin.mustStatus(http.StatusOK, "PATCH", "/admin/users/"+bob.ID, map[string]any{"avatar": ""})
+	if updated := decodeBody[store.User](t, data); updated.Avatar != "" {
+		t.Fatalf("bob avatar after reset = %q", updated.Avatar)
+	}
 
 	data = admin.mustStatus(http.StatusOK, "GET", "/admin/users", nil)
 	users := decodeBody[apiList[store.User]](t, data).Items
-	if len(users) != 2 {
-		t.Fatalf("admin users = %d, want 2", len(users))
+	if len(users) != 3 {
+		t.Fatalf("admin users = %d, want 3", len(users))
 	}
 	for _, u := range users {
 		if u.PasswordHash != "" {

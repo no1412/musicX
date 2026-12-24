@@ -201,7 +201,29 @@ func (s *Store) playlistOwned(ctx context.Context, userID, id string) (bool, err
 	return n > 0, err
 }
 
+// PlaylistTrackMembership returns the subset of the user's playlists that already contain trackID.
+func (s *Store) PlaylistTrackMembership(ctx context.Context, userID, trackID string) (map[string]bool, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT pt.playlist_id
+		FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+		WHERE p.user_id = ? AND pt.track_id = ?`, userID, trackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // AddPlaylistTrack appends a track. Adding the same track twice is a no-op.
+// It intentionally leaves playlists.updated_at untouched so adding a song
+// does not reorder the user's playlist list.
 func (s *Store) AddPlaylistTrack(ctx context.Context, a Access, userID, playlistID, trackID string) error {
 	owned, err := s.playlistOwned(ctx, userID, playlistID)
 	if err != nil {
@@ -241,9 +263,6 @@ func (s *Store) AddPlaylistTrack(ctx context.Context, a Access, userID, playlist
 		now := NowMS()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO playlist_tracks(playlist_id, track_id, position, added_at) VALUES(?, ?, ?, ?)`,
 			playlistID, trackID, next, now); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at = ? WHERE id = ?`, now, playlistID); err != nil {
 			return err
 		}
 	}

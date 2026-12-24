@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Heart,
   Info,
+  ListMusic,
   ListPlus,
   Loader2,
   Maximize2,
@@ -36,6 +37,7 @@ export function ImmersivePlayer() {
   const toast = useUI((s) => s.toast)
   const open = useUI((s) => s.immersiveOpen)
   const setOpen = useUI((s) => s.setImmersiveOpen)
+  const openPicker = useUI((s) => s.openPicker)
 
   const current = usePlayer((s) => s.current)
   const playing = usePlayer((s) => s.playing)
@@ -82,7 +84,7 @@ export function ImmersivePlayer() {
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.fullscreenElement) close()
+      if (e.key === 'Escape' && !document.fullscreenElement && !useUI.getState().pickerTrack) close()
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -340,6 +342,14 @@ export function ImmersivePlayer() {
               >
                 <Heart size={16} className={current.is_favorite ? 'fill-amber-400 text-amber-400' : ''} />
                 {current.is_favorite ? '已收藏' : '收藏'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost bg-ink-800/60 text-sand hover:bg-ink-700 hover:text-cream"
+                onClick={() => openPicker(current)}
+              >
+                <ListMusic size={16} />
+                添加到歌单
               </button>
               <button
                 type="button"

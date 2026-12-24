@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Library as LibraryIcon, Pencil, Shield, ShieldOff, UserPlus, Users as UsersIcon } from 'lucide-react'
+import { AlertTriangle, Camera, Check, Library as LibraryIcon, Pencil, RotateCcw, Shield, ShieldOff, UserPlus, Users as UsersIcon } from 'lucide-react'
 import { errorMessage, get, patch, post } from '../../lib/api'
+import { fileToAvatarDataUrl } from '../../lib/avatar'
 import type { Library, User } from '../../lib/types'
 import { useMe } from '../../hooks/useAuth'
 import { useUI } from '../../stores/ui'
@@ -34,7 +35,10 @@ export function AdminUsersPage() {
   const [role, setRole] = useState<'admin' | 'user'>('user')
   const [disabled, setDisabled] = useState(false)
   const [selectedLibs, setSelectedLibs] = useState<string[]>([])
+  const [avatar, setAvatar] = useState('')
+  const [avatarUploading, setAvatarUploading] = useState(false)
   const [formError, setFormError] = useState('')
+  const avatarInputRef = useRef<HTMLInputElement>(null)
 
   const users = useQuery({
     queryKey: ['admin', 'users'],
@@ -55,6 +59,7 @@ export function AdminUsersPage() {
         display_name: displayName.trim(),
         password,
         role,
+        avatar,
         library_ids: role === 'admin' ? [] : selectedLibs,
       }),
     onSuccess: (u) => {
@@ -73,6 +78,7 @@ export function AdminUsersPage() {
         role,
         disabled,
         library_ids: selectedLibs,
+        avatar,
       }
       if (password) payload.password = password
       return patch<User>(`/admin/users/${encodeURIComponent(target.id)}`, payload)
@@ -94,6 +100,7 @@ export function AdminUsersPage() {
     setRole('user')
     setDisabled(false)
     setSelectedLibs([])
+    setAvatar('')
     setFormError('')
     setModal({ mode: 'create' })
   }
@@ -105,8 +112,20 @@ export function AdminUsersPage() {
     setRole(u.role)
     setDisabled(u.disabled)
     setSelectedLibs(u.library_ids ?? [])
+    setAvatar(u.avatar ?? '')
     setFormError('')
     setModal({ mode: 'edit', user: u })
+  }
+
+  const uploadAvatar = async (file: File) => {
+    setAvatarUploading(true)
+    try {
+      setAvatar(await fileToAvatarDataUrl(file))
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setAvatarUploading(false)
+    }
   }
 
   const toggleLib = (id: string) => {
@@ -144,7 +163,7 @@ export function AdminUsersPage() {
     }
   }
 
-  const pending = create.isPending || update.isPending
+  const pending = create.isPending || update.isPending || avatarUploading
   const list = users.data?.items ?? []
   const libs = libraries.data?.items ?? []
 
@@ -239,6 +258,47 @@ export function AdminUsersPage() {
               <input className="input" value={username} autoComplete="off" placeholder="例如：alice" onChange={(e) => setUsername(e.target.value)} />
             </Field>
           ) : null}
+
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-ink-700/70 bg-ink-900/50 p-4">
+            <UserAvatar user={{ username, display_name: displayName || username, avatar }} className="h-16 w-16" />
+            <div className="min-w-[200px] flex-1">
+              <div className="text-sm font-medium text-cream">用户头像</div>
+              <p className="mt-0.5 text-xs leading-relaxed text-mute">支持 PNG、JPG、WebP，会自动裁剪为正方形并压缩；未设置时显示系统默认头像。</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.currentTarget.value = ''
+                    if (file) void uploadAvatar(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary !px-3 !py-1.5 text-xs"
+                  disabled={avatarUploading || pending}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  {avatarUploading ? <Spinner className="h-3.5 w-3.5" /> : <Camera size={14} />}
+                  {avatarUploading ? '处理中…' : '上传头像'}
+                </button>
+                {avatar ? (
+                  <button
+                    type="button"
+                    className="btn-ghost !px-3 !py-1.5 text-xs"
+                    disabled={avatarUploading || pending}
+                    onClick={() => setAvatar('')}
+                  >
+                    <RotateCcw size={14} />
+                    恢复默认头像
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="昵称">
