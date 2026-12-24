@@ -2,6 +2,7 @@ package com.musicx.app.ui.screens
 
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -103,8 +104,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import com.musicx.app.playback.RepeatMode
 import com.musicx.app.playback.SourceMode
@@ -122,9 +123,9 @@ import com.musicx.app.ui.formatDuration
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -194,13 +195,11 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
 
     if (current == null) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-                Text("正在播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            EmptyBox("当前没有正在播放的歌曲")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+            Text("正在播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
+        EmptyBox("当前没有正在播放的歌曲")
         return
     }
 
@@ -209,72 +208,80 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         if (current.hasCover) container.api.absolute(trackCoverPath(current.id, 800)) else ""
     }
 
+    val drawerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
     val swipeThreshold = with(density) { 88.dp.toPx() }
     val drawerElevationPx = with(density) { 16.dp.toPx() }
-    var dragOffset by remember(trackId) { mutableStateOf(0f) }
-    val drawerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+    val dragAnim = remember { Animatable(0f) }
     val background = MaterialTheme.colorScheme.background
 
-    Box(
+    LaunchedEffect(trackId) {
+        dragAnim.animateTo(0f, tween(0))
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .offset { IntOffset(0, dragOffset.roundToInt()) }
-            .graphicsLayer {
-                shadowElevation = if (dragOffset > 0f) drawerElevationPx else 0f
-                shape = drawerShape
-                clip = dragOffset > 0f
-            }
             .background(background)
-            .pointerInput(trackId, showLyrics) {
-                if (showLyrics) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var totalY = 0f
-                    var moved = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val dy = change.positionChange().y
-                        if (dy != 0f) {
-                            totalY += dy
-                            if (!moved && totalY > viewConfiguration.touchSlop) moved = true
-                            if (moved) {
-                                change.consume()
-                                dragOffset = totalY.coerceAtLeast(0f)
-                            }
-                        }
-                    }
-                    if (moved) {
-                        val shouldDismiss = dragOffset > swipeThreshold
-                        dragOffset = 0f
-                        if (shouldDismiss) onBack()
-                    }
-                }
-            },
+            .zIndex(1f), // Keep NowPlaying above the underlying page
     ) {
         val isDark = background.luminance() < 0.5f
         val seed = backgroundSeed ?: MaterialTheme.colorScheme.surfaceVariant
         val topTint = lerp(background, seed, if (isDark) 0.42f else 0.58f)
         val midTint = lerp(background, seed, if (isDark) 0.28f else 0.36f)
         val softTint = lerp(background, seed, 0.10f)
+        
+        val playerSize = minOf(maxWidth - 24.dp, maxHeight * 0.50f).coerceAtLeast(200.dp)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .offset(y = dragAnim.value.dp)
+                .graphicsLayer {
+                    shadowElevation = if (dragAnim.value > 0f) drawerElevationPx else 0f
+                    shape = drawerShape
+                    clip = dragAnim.value > 0f
+                }
                 .background(
                     Brush.verticalGradient(
                         listOf(topTint, midTint, softTint, background),
                     ),
-                ),
-        )
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
+                )
+                .pointerInput(trackId, showLyrics) {
+                    if (showLyrics) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var totalY = 0f
+                        var moved = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dy = change.positionChange().y
+                            if (dy != 0f) {
+                                totalY += dy
+                                if (!moved && totalY > viewConfiguration.touchSlop) moved = true
+                                if (moved) {
+                                    change.consume()
+                                    dragAnim.run {
+                                        runBlocking {
+                                            snapTo(totalY.coerceAtLeast(0f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (moved) {
+                            val shouldDismiss = dragAnim.value > swipeThreshold
+                            scope.launch {
+                                dragAnim.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                                if (shouldDismiss) onBack()
+                            }
+                        }
+                    }
+                }
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            val playerSize = minOf(maxWidth - 24.dp, maxHeight * 0.50f).coerceAtLeast(200.dp)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -794,75 +801,68 @@ private fun LyricsPanel(
     val lastUserScrollAt = remember { longArrayOf(0L) }
 
     Box(modifier = modifier) {
-        when {
-            lyricsError != null -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(lyricsError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onRetry) { Text("重试") }
-                }
-            }
-            lyricsText == null -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center).size(28.dp),
-                    strokeWidth = 3.dp,
+        // Make the whole lyrics panel clickable to return to record on clicks outside text
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onShowRecord,
                 )
-            }
-            lines.isEmpty() -> {
-                val plain = lyricsText.trim()
-                if (plain.isEmpty()) {
-                    Text(
-                        "暂无歌词",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onShowRecord,
-                            ),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(top = 44.dp, bottom = 16.dp, start = 8.dp, end = 8.dp),
+                .padding(top = 44.dp, bottom = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                lyricsError != null -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        Text(lyricsError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onRetry) { Text("重试") }
+                    }
+                }
+                lyricsText == null -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp,
+                    )
+                }
+                lines.isEmpty() -> {
+                    val plain = lyricsText.trim()
+                    if (plain.isEmpty()) {
+                        Text(
+                            "暂无歌词",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    } else {
                         Text(
                             plain,
                             color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
                             textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onShowRecord,
-                                ),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }
                 }
-            }
-            else -> {
-                val currentIndex = LrcParser.currentIndex(lines, positionMs)
-                val listState = rememberLazyListState()
-                LaunchedEffect(currentIndex) {
-                    if (currentIndex >= 0 && System.currentTimeMillis() - lastUserScrollAt[0] > 4000L) {
-                        listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+                else -> {
+                    val currentIndex = LrcParser.currentIndex(lines, positionMs)
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(currentIndex) {
+                        if (currentIndex >= 0 && System.currentTimeMillis() - lastUserScrollAt[0] > 4000L) {
+                            listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+                        }
                     }
+                    SyncedLyricsList(
+                        lines = lines,
+                        currentIndex = currentIndex,
+                        listState = listState,
+                        onUserScroll = { lastUserScrollAt[0] = System.currentTimeMillis() },
+                        onLineClick = onShowRecord,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
-                SyncedLyricsList(
-                    lines = lines,
-                    currentIndex = currentIndex,
-                    listState = listState,
-                    onUserScroll = { lastUserScrollAt[0] = System.currentTimeMillis() },
-                    onLineClick = onShowRecord,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
 
@@ -917,8 +917,8 @@ private fun SyncedLyricsList(
                 }
             }
         },
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         itemsIndexed(lines) { index, line ->

@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -251,7 +252,13 @@ private fun MainScaffold(session: SessionState) {
         }
 
         if (nowPlayingOpen) {
-            NowPlayingScreen(onBack = closeNowPlaying)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(1f)
+            ) {
+                NowPlayingScreen(onBack = closeNowPlaying)
+            }
         }
     }
 }
