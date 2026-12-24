@@ -84,24 +84,24 @@ class UiOptimizationTest {
         val restoredField = device.findObject(By.clazz("android.widget.EditText"))
         assertTrue("search keyword was lost", restoredField != null && restoredField.text.orEmpty().contains("10PM"))
 
-        // Play again, tap poster to switch to lyrics, tap again to switch back to cover.
+        // Play again, tap the vinyl record to switch to lyrics, then return to the record.
         device.findObject(By.textContains("KBShinya"))?.click()
         assertTrue("now playing did not reopen", device.wait(Until.hasObject(By.text("正在播放")), 15_000))
         device.waitForIdle()
         Thread.sleep(1500)
         device.click(w / 2, (h * 0.30f).toInt())
-        assertTrue("poster did not switch to lyrics", device.wait(Until.hasObject(By.text("封面")), 8_000))
+        assertTrue("record did not switch to lyrics", device.wait(Until.hasObject(By.text("唱片")), 8_000))
         device.waitForIdle()
         runCatching {
             val dir = instrumentation.targetContext.getExternalFilesDir(null) ?: return@runCatching
             device.takeScreenshot(File(dir, "nowplaying_lyrics.png"))
         }
-        device.click(w / 2, (h * 0.30f).toInt())
-        assertTrue("poster did not switch back to cover", device.wait(Until.hasObject(By.text("歌词")), 8_000))
+        device.findObject(By.text("唱片"))?.click()
+        assertTrue("lyrics did not switch back to record", device.wait(Until.gone(By.text("唱片")), 8_000))
 
-        // Top-left back returns to search with results still intact.
-        device.pressBack()
-        assertTrue("back did not return to search", device.wait(Until.hasObject(By.text("搜索")), 10_000))
+        // Page-wide swipe down returns to search with results still intact.
+        device.swipe(w / 2, (h * 0.45f).toInt(), w / 2, (h * 0.68f).toInt(), 25)
+        assertTrue("page swipe down did not return to search", device.wait(Until.hasObject(By.text("搜索")), 10_000))
         assertTrue("search results lost after back", device.wait(Until.hasObject(By.textContains("KBShinya")), 10_000))
 
         app.container.playback.detach(save = false)

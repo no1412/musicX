@@ -1,6 +1,9 @@
 package com.musicx.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,13 +12,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,20 +26,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -75,7 +77,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +90,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.musicx.app.playback.RepeatMode
@@ -92,13 +100,11 @@ import com.musicx.app.ui.LrcParser
 import com.musicx.app.ui.components.AddToPlaylistSheet
 import com.musicx.app.ui.components.CoverImage
 import com.musicx.app.ui.components.EmptyBox
-import com.musicx.app.ui.components.LoadingBox
 import com.musicx.app.ui.components.LocalAppContainer
 import com.musicx.app.ui.components.SimpleSeekBar
 import com.musicx.app.ui.components.TrackInfoDialog
 import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -121,7 +127,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 
     val current = state.current
     val trackId = current?.id
-    var showLyricsOnPoster by remember(trackId) { mutableStateOf(false) }
+    var showLyrics by remember(trackId) { mutableStateOf(false) }
     var lyricsText by remember(trackId) { mutableStateOf<String?>(null) }
     var lyricsError by remember(trackId) { mutableStateOf<String?>(null) }
     var lyricsRetry by remember(trackId) { mutableStateOf(0) }
@@ -161,13 +167,42 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val posterSize = minOf(maxWidth - 32.dp, maxHeight * 0.40f).coerceAtLeast(190.dp)
+        val playerSize = minOf(maxWidth - 40.dp, maxHeight * 0.42f).coerceAtLeast(190.dp)
         val swipeThreshold = with(density) { 88.dp.toPx() }
         var dragOffset by remember(trackId) { mutableStateOf(0f) }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .offset { IntOffset(0, dragOffset.roundToInt()) }
+                .graphicsLayer { alpha = (1f - dragOffset / (swipeThreshold * 3f)).coerceIn(0.55f, 1f) }
+                .pointerInput(trackId, showLyrics) {
+                    if (showLyrics) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var totalY = 0f
+                        var moved = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dy = change.positionChange().y
+                            if (dy != 0f) {
+                                totalY += dy
+                                if (!moved && totalY > viewConfiguration.touchSlop) moved = true
+                                if (moved) {
+                                    change.consume()
+                                    dragOffset = totalY.coerceAtLeast(0f)
+                                }
+                            }
+                        }
+                        if (moved) {
+                            val shouldDismiss = dragOffset > swipeThreshold
+                            dragOffset = 0f
+                            if (shouldDismiss) onBack()
+                        }
+                    }
+                }
                 .padding(horizontal = 20.dp),
         ) {
             Row(
@@ -186,90 +221,27 @@ fun NowPlayingScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
 
-            val posterDragModifier = if (showLyricsOnPoster) {
-                Modifier
+            if (!showLyrics) {
+                VinylRecordPlayer(
+                    playerSize = playerSize,
+                    coverUrl = coverUrl,
+                    playing = state.isPlaying,
+                    onClick = { showLyrics = true },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             } else {
-                Modifier
-                    .offset { IntOffset(0, dragOffset.roundToInt()) }
-                    .graphicsLayer { alpha = (1f - dragOffset / (swipeThreshold * 3f)).coerceIn(0.55f, 1f) }
-                    .pointerInput(trackId, showLyricsOnPoster) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var totalY = 0f
-                            var moved = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val dy = change.positionChange().y
-                                if (dy != 0f) {
-                                    totalY += dy
-                                    if (!moved && abs(totalY) > viewConfiguration.touchSlop) moved = true
-                                    if (moved) {
-                                        change.consume()
-                                        dragOffset = (dragOffset + dy).coerceAtLeast(0f)
-                                    }
-                                }
-                            }
-                            if (moved) {
-                                val shouldDismiss = dragOffset > swipeThreshold
-                                dragOffset = 0f
-                                if (shouldDismiss) onBack()
-                            } else {
-                                showLyricsOnPoster = !showLyricsOnPoster
-                            }
-                        }
-                    }
-            }
-
-            ProjectorPosterFrame(
-                modifier = Modifier
-                    .width(posterSize)
-                    .align(Alignment.CenterHorizontally)
-                    .then(posterDragModifier),
-            ) {
-                if (!showLyricsOnPoster) {
-                    CoverImage(
-                        url = coverUrl,
-                        modifier = Modifier.fillMaxSize(),
-                        corner = 0.dp,
-                    )
-                } else {
-                    PosterLyrics(
-                        lyricsText = lyricsText,
-                        lyricsError = lyricsError,
-                        positionMs = state.positionMs,
-                        onToggle = { showLyricsOnPoster = false },
-                        onRetry = {
-                            lyricsText = null
-                            lyricsError = null
-                            lyricsRetry++
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (showLyricsOnPoster) Icons.Default.Image else Icons.Default.Lyrics,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (showLyricsOnPoster) "封面" else "歌词",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                LyricsPanel(
+                    lyricsText = lyricsText,
+                    lyricsError = lyricsError,
+                    positionMs = state.positionMs,
+                    onRetry = {
+                        lyricsText = null
+                        lyricsError = null
+                        lyricsRetry++
+                    },
+                    onShowRecord = { showLyrics = false },
+                    modifier = Modifier.fillMaxWidth().height(playerSize),
+                )
             }
 
             Spacer(Modifier.weight(1f))
@@ -527,145 +499,260 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ProjectorPosterFrame(
+private fun VinylRecordPlayer(
+    playerSize: Dp,
+    coverUrl: String,
+    playing: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .shadow(14.dp, RoundedCornerShape(18.dp), clip = false)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF111114))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-            .padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val recordSize = playerSize * 0.84f
+    val labelSize = recordSize * 0.52f
+    val spindleSize = recordSize * 0.05f
+    val armAngle by animateFloatAsState(
+        targetValue = if (playing) 135f else 65f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "tonearmAngle",
+    )
+    Box(
+        modifier = modifier.size(playerSize).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        FilmStrip(Modifier.fillMaxWidth().padding(horizontal = 6.dp))
-        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp)),
-            content = content,
-        )
-        Spacer(Modifier.height(6.dp))
-        FilmStrip(Modifier.fillMaxWidth().padding(horizontal = 6.dp))
-    }
-}
-
-@Composable
-private fun FilmStrip(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.height(14.dp)) {
-        val holeWidth = 10.dp.toPx()
-        val holeHeight = 6.dp.toPx()
-        val gap = 7.dp.toPx()
-        val corner = CornerRadius(2.dp.toPx())
-        val y = (size.height - holeHeight) / 2f
-        var x = 4.dp.toPx()
-        while (x + holeWidth <= size.width) {
-            drawRoundRect(
-                color = Color(0xFF4A4A52),
-                topLeft = Offset(x, y),
-                size = Size(holeWidth, holeHeight),
-                cornerRadius = corner,
+                .size(recordSize)
+                .shadow(18.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color(0xFF121215))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                val radius = size.minDimension / 2f
+                val mid = center
+                drawCircle(Color(0xFF1B1B1F), radius = radius, center = mid)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.07f),
+                    radius = radius * 0.985f,
+                    center = mid,
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+                var grooveRadius = radius * 0.88f
+                var index = 0
+                while (grooveRadius > radius * 0.54f) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (index % 3 == 0) 0.065f else 0.03f),
+                        radius = grooveRadius,
+                        center = mid,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    grooveRadius -= radius * 0.045f
+                    index++
+                }
+                drawArc(
+                    color = Color.White.copy(alpha = 0.045f),
+                    startAngle = -55f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(mid.x - radius * 0.9f, mid.y - radius * 0.9f),
+                    size = Size(radius * 1.8f, radius * 1.8f),
+                    style = Stroke(width = radius * 0.2f, cap = StrokeCap.Round),
+                )
+            }
+            Box(
+                modifier = Modifier.align(Alignment.Center).size(labelSize).clip(CircleShape),
+            ) {
+                CoverImage(url = coverUrl, modifier = Modifier.fillMaxSize(), corner = 0.dp)
+                Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(spindleSize)
+                    .clip(CircleShape)
+                    .background(Color(0xFF09090B))
+                    .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
             )
-            x += holeWidth + gap
+        }
+        Canvas(Modifier.matchParentSize()) {
+            drawTonearm(armAngle)
         }
     }
 }
 
+private fun DrawScope.drawTonearm(angleDeg: Float) {
+    val s = size.minDimension
+    val pivot = Offset(s * 0.80f, s * 0.14f)
+    val armLength = s * 0.46f
+    val armWidth = s * 0.018f
+
+    rotate(degrees = angleDeg, pivot = pivot) {
+        // Counterweight behind the pivot.
+        drawRoundRect(
+            color = Color(0xFF3F3F46),
+            topLeft = Offset(pivot.x - s * 0.095f, pivot.y - armWidth * 1.05f),
+            size = Size(s * 0.075f, armWidth * 2.1f),
+            cornerRadius = CornerRadius(armWidth * 0.8f),
+        )
+        // Arm shaft.
+        drawLine(
+            color = Color(0xFF3F3F46),
+            start = pivot,
+            end = Offset(pivot.x + armLength, pivot.y),
+            strokeWidth = armWidth * 1.9f,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color(0xFFD4D4D8),
+            start = pivot,
+            end = Offset(pivot.x + armLength, pivot.y),
+            strokeWidth = armWidth,
+            cap = StrokeCap.Round,
+        )
+        // Headshell / cartridge at the tip.
+        drawRoundRect(
+            color = Color(0xFFE4E4E7),
+            topLeft = Offset(pivot.x + armLength - s * 0.035f, pivot.y - armWidth * 1.5f),
+            size = Size(s * 0.085f, armWidth * 3.0f),
+            cornerRadius = CornerRadius(armWidth * 1.2f),
+        )
+        drawRoundRect(
+            color = Color(0xFF27272A),
+            topLeft = Offset(pivot.x + armLength + s * 0.020f, pivot.y - armWidth * 0.9f),
+            size = Size(s * 0.028f, armWidth * 1.8f),
+            cornerRadius = CornerRadius(armWidth * 0.6f),
+        )
+    }
+    // Pivot base on top.
+    drawCircle(Color(0xFF27272A), radius = s * 0.055f, center = pivot)
+    drawCircle(Color(0xFF09090B), radius = s * 0.043f, center = pivot)
+    drawCircle(Color(0xFFA1A1AA), radius = s * 0.018f, center = pivot)
+    drawCircle(
+        color = Color(0xFF52525B),
+        radius = s * 0.055f,
+        center = pivot,
+        style = Stroke(width = s * 0.008f),
+    )
+}
+
 @Composable
-private fun PosterLyrics(
+private fun LyricsPanel(
     lyricsText: String?,
     lyricsError: String?,
     positionMs: Long,
-    onToggle: () -> Unit,
     onRetry: () -> Unit,
+    onShowRecord: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val lines = remember(lyricsText) { LrcParser.parse(lyricsText.orEmpty()) }
-    val background = Color(0xFF141417)
+    val lastUserScrollAt = remember { longArrayOf(0L) }
 
-    if (lyricsError != null) {
-        Box(
-            modifier = modifier.background(background).clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(lyricsError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onRetry) { Text("重试") }
+    Box(modifier = modifier) {
+        when {
+            lyricsError != null -> {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(lyricsError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onRetry) { Text("重试") }
+                }
             }
-        }
-        return
-    }
-    if (lyricsText == null) {
-        Box(
-            modifier = modifier.background(background),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-        }
-        return
-    }
-    if (lines.isEmpty()) {
-        val plain = lyricsText.trim()
-        if (plain.isEmpty()) {
-            Box(
-                modifier = modifier.background(background).clickable(onClick = onToggle),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("暂无歌词", color = Color.White.copy(alpha = 0.65f))
+            lyricsText == null -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center).size(28.dp),
+                    strokeWidth = 3.dp,
+                )
             }
-        } else {
-            Box(
-                modifier = modifier
-                    .background(background)
-                    .verticalScroll(rememberScrollState())
-                    .clickable(onClick = onToggle)
-                    .padding(18.dp),
-            ) {
-                Text(
-                    plain,
-                    color = Color.White.copy(alpha = 0.88f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+            lines.isEmpty() -> {
+                val plain = lyricsText.trim()
+                if (plain.isEmpty()) {
+                    Text(
+                        "暂无歌词",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 40.dp, bottom = 16.dp, start = 8.dp, end = 8.dp),
+                    ) {
+                        Text(
+                            plain,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            else -> {
+                val currentIndex = LrcParser.currentIndex(lines, positionMs)
+                val listState = rememberLazyListState()
+                LaunchedEffect(currentIndex) {
+                    if (currentIndex >= 0 && System.currentTimeMillis() - lastUserScrollAt[0] > 4000L) {
+                        listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+                    }
+                }
+                SyncedLyricsList(
+                    lines = lines,
+                    currentIndex = currentIndex,
+                    listState = listState,
+                    onUserScroll = { lastUserScrollAt[0] = System.currentTimeMillis() },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-        return
-    }
 
-    val currentIndex = LrcParser.currentIndex(lines, positionMs)
-    val listState = rememberLazyListState()
-    LaunchedEffect(currentIndex) {
-        if (currentIndex >= 0) {
-            listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 2.dp, end = 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+                .clickable(onClick = onShowRecord)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Album,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "唱片",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
-    SyncedLyricsList(
-        lines = lines,
-        currentIndex = currentIndex,
-        listState = listState,
-        onToggle = onToggle,
-        modifier = modifier.background(background),
-    )
 }
 
 @Composable
 private fun SyncedLyricsList(
     lines: List<LrcLine>,
     currentIndex: Int,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    onToggle: () -> Unit,
+    listState: LazyListState,
+    onUserScroll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 48.dp),
+        modifier = modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.pressed && abs(it.positionChange().y) > 0f }) {
+                        onUserScroll()
+                    }
+                }
+            }
+        },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 42.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -673,14 +760,11 @@ private fun SyncedLyricsList(
             val active = index == currentIndex
             Text(
                 text = line.text.ifBlank { "♪" },
-                color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.55f),
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                 style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             )
         }
     }
