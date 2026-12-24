@@ -1,5 +1,5 @@
 # ---------- Stage 1: build the web client ----------
-FROM node:22-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
@@ -8,14 +8,15 @@ COPY web/ ./
 RUN npm run build
 
 # ---------- Stage 2: build the Go backend (static, pure-Go SQLite) ----------
-FROM golang:1.26-alpine AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-builder
+ARG TARGETARCH
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY="${GOPROXY}"
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/musicx ./cmd/musicx
+RUN GOARCH="${TARGETARCH:-$(go env GOARCH)}" CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/musicx ./cmd/musicx
 
 # ---------- Stage 3: minimal runtime with FFmpeg ----------
 FROM alpine:3.21
