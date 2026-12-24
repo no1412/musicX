@@ -74,7 +74,7 @@ export function QueuePanel() {
                 <div
                   key={`${track.id}-${i}`}
                   className={`group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition ${
-                    isCurrent ? 'bg-ink-800/80' : 'hover:bg-ink-800/50'
+                    isCurrent ? 'bg-row-hover' : 'hover:bg-row-hover'
                   }`}
                   onClick={() => usePlayer.getState().playAt(i)}
                 >
@@ -91,7 +91,7 @@ export function QueuePanel() {
                   </div>
                   <Cover kind="track" id={track.id} label={track.album_title} size={100} className="h-10 w-10 flex-none" rounded="rounded-lg" />
                   <div className="min-w-0 flex-1">
-                    <div className={`truncate text-sm font-medium ${isCurrent ? 'text-amber-300' : 'text-cream'}`}>{track.title}</div>
+                    <div className={`truncate text-sm font-medium ${isCurrent ? 'text-amber-300' : 'text-cream group-hover:text-amber-200'}`}>{track.title}</div>
                     <div className="mt-0.5 truncate text-xs text-mute">
                       <ArtistLinks track={track} onNavigate={() => setOpen(false)} />
                     </div>

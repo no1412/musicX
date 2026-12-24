@@ -59,7 +59,7 @@ export function ImmersivePlayer() {
   }, [])
 
   const scheduleHide = useCallback(() => {
-    if (hideTimer.current) return
+    if (hideTimer.current) window.clearTimeout(hideTimer.current)
     hideTimer.current = window.setTimeout(() => {
       hideTimer.current = null
       setControlsVisible(false)
@@ -105,25 +105,21 @@ export function ImmersivePlayer() {
   // fade out a few seconds after it leaves that area.
   useEffect(() => {
     if (!open) return
-    const startHideTimer = () => {
-      if (hideTimer.current) window.clearTimeout(hideTimer.current)
-      hideTimer.current = window.setTimeout(() => {
-        hideTimer.current = null
-        setControlsVisible(false)
-      }, AUTO_HIDE_MS)
-    }
     setControlsVisible(true)
-    startHideTimer()
+    scheduleHide()
     const onMouseMove = (e: MouseEvent) => {
       if (e.clientY <= 120) {
         holdControls()
       } else {
+        // Re-show controls/cursor on any pointer movement, then restart the
+        // auto-hide countdown so the controls stay visible while moving.
+        setControlsVisible(true)
         scheduleHide()
       }
     }
     const onTouch = () => {
       setControlsVisible(true)
-      startHideTimer()
+      scheduleHide()
     }
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('touchstart', onTouch)

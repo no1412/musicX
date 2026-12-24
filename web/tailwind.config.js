@@ -20,6 +20,7 @@ export default {
         sand: token('sand'),
         mute: token('mute'),
         'on-accent': token('on-accent'),
+        'row-hover': token('row-hover'),
         amber: {
           50: token('amber-50'),
           100: token('amber-100'),

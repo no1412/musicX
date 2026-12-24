@@ -110,7 +110,7 @@ export function HistoryPage() {
                     }
                   }}
                   className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-left transition ${
-                    isCurrent ? 'bg-ink-800/80' : 'hover:bg-ink-800/70'
+                    isCurrent ? 'bg-row-hover' : 'hover:bg-row-hover'
                   }`}
                 >
                   <Cover kind="track" id={t.id} label={t.album_title} size={100} className="h-11 w-11 flex-none" rounded="rounded-lg" />

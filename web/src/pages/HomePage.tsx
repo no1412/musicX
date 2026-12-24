@@ -303,7 +303,7 @@ export function HomePage() {
                         usePlayer.getState().playQueue(queue, idx >= 0 ? idx : 0)
                       }
                     }}
-                    className="group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-ink-800/70"
+                    className="group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-row-hover"
                   >
                     <img
                       src={coverUrl('track', h.track.id, 100)}

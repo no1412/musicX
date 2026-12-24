@@ -54,6 +54,7 @@
   --c-glow-2: 99 102 241;
   --c-select-fg: 248 250 252;
   --c-scrollbar: 63 63 70;
+  --c-row-hover: 31 31 36;
   --bg-glow-1: rgba(59, 130, 246, 0.13);
   --bg-glow-2: rgba(99, 102, 241, 0.1);
   --shadow-glow: 0 10px 40px -12px rgba(59, 130, 246, 0.42);
@@ -106,6 +107,7 @@ html[data-theme='light'] {
   --c-glow-2: 79 70 229;
   --c-select-fg: 15 23 42;
   --c-scrollbar: 203 213 225;
+  --c-row-hover: 226 232 240;
   --bg-glow-1: rgba(37, 99, 235, 0.07);
   --bg-glow-2: rgba(99, 102, 241, 0.05);
   --shadow-glow: 0 10px 30px -12px rgba(37, 99, 235, 0.35);

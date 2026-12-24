@@ -79,7 +79,7 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
     <div
       className={`group grid items-center gap-1.5 rounded-lg px-1.5 py-1 transition md:gap-2 md:px-2 ${
         inPlaylist ? COLS_PLAYLIST : COLS_DEFAULT
-      } ${isCurrent ? 'bg-ink-800/70' : 'hover:bg-ink-800/50'}`}
+      } ${isCurrent ? 'bg-row-hover' : 'hover:bg-row-hover'}`}
     >
       <button
         type="button"
@@ -127,7 +127,7 @@ function TrackRow({ track, index, showIndex, showAlbum, inPlaylist, isFirst, isL
           <Link
             to={`/songs/${encodeURIComponent(track.id)}`}
             className={`block truncate text-[13px] font-medium transition hover:text-amber-300 hover:underline underline-offset-2 ${
-              isCurrent ? 'text-amber-300' : 'text-cream'
+              isCurrent ? 'text-amber-300' : 'text-cream group-hover:text-amber-200'
             }`}
           >
             {track.title}

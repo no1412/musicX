@@ -98,7 +98,7 @@ export function RankingsPage() {
                     }
                   }}
                   className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-left transition ${
-                    isCurrent ? 'bg-ink-800/80' : 'hover:bg-ink-800/70'
+                    isCurrent ? 'bg-row-hover' : 'hover:bg-row-hover'
                   }`}
                 >
                   <span
