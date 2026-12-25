@@ -1280,7 +1280,7 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 		t.Fatalf("clamped progress = %d, want duration %d", got.ProgressMS, dawn.DurationMS)
 	}
 
-	// Play history records one row per play and is per user.
+	// Play history keeps one latest entry per track and is per user.
 	alice.mustStatus(http.StatusNoContent, "POST", "/tracks/"+dawn.ID+"/progress", map[string]any{"position_ms": 2500})
 	alice.mustStatus(http.StatusNoContent, "POST", "/tracks/"+dawn.ID+"/played", map[string]any{"ms_played": 3000, "completed": false})
 	e.env.srv.progress.Flush()
@@ -1288,7 +1288,8 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 	if hist.Total != 1 || len(hist.Items) != 1 {
 		t.Fatalf("alice history = %+v", hist)
 	}
-	if h := hist.Items[0]; h.Track.ID != dawn.ID || h.Track.Title != "晨光" || h.MSPlayed != 3000 || h.PlayedAt <= 0 || h.Track.ProgressMS != 2500 {
+	firstPlayedAt := hist.Items[0].PlayedAt
+	if h := hist.Items[0]; h.Track.ID != dawn.ID || h.Track.Title != "晨光" || h.MSPlayed != 3000 || firstPlayedAt <= 0 || h.Track.ProgressMS != 2500 {
 		t.Fatalf("alice history entry = %+v", h)
 	}
 	if adminHist := getJSON[apiPage[store.HistoryEntry]](t, admin, "/history"); adminHist.Total != 0 {
@@ -1306,18 +1307,18 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 		t.Fatalf("progress after completed play = %d, want 0", got.ProgressMS)
 	}
 	hist = getJSON[apiPage[store.HistoryEntry]](t, alice, "/history")
-	if hist.Total != 2 || len(hist.Items) != 2 {
-		t.Fatalf("alice history after second play = %+v", hist)
+	if hist.Total != 1 || len(hist.Items) != 1 {
+		t.Fatalf("alice history after replaying same track = %+v", hist)
 	}
-	if hist.Items[0].MSPlayed != 8000 || hist.Items[1].MSPlayed != 3000 {
-		t.Fatalf("history should be newest first: %d, %d", hist.Items[0].MSPlayed, hist.Items[1].MSPlayed)
+	if hist.Items[0].Track.ID != dawn.ID || hist.Items[0].MSPlayed != 8000 || hist.Items[0].PlayedAt <= firstPlayedAt {
+		t.Fatalf("replay should refresh the single latest entry: %+v", hist.Items[0])
 	}
 	aliceHome = getJSON[homeResponse](t, alice, "/home")
 	if len(aliceHome.ContinueListening) != 0 {
 		t.Fatalf("completed track should not appear in continue_listening: %+v", aliceHome.ContinueListening)
 	}
-	if len(aliceHome.History) != 2 {
-		t.Fatalf("alice home history len = %d, want 2", len(aliceHome.History))
+	if len(aliceHome.History) != 1 || aliceHome.History[0].MSPlayed != 8000 {
+		t.Fatalf("alice home history = %+v, want single latest entry", aliceHome.History)
 	}
 
 	// Rankings aggregate all-time plays per track (highest count first) and stay per user.
@@ -1360,24 +1361,17 @@ func (e *e2e) verifyFavoritesAndHistory(t *testing.T) {
 	}
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
 
-	// The recent-play list only exposes the latest 100 records, while rankings keep counting.
+	// Repeated plays of the same track update its single recent entry, while rankings keep counting.
 	for i := 0; i < 105; i++ {
 		alice.mustStatus(http.StatusNoContent, "POST", "/tracks/"+sunrise.ID+"/played", map[string]any{"ms_played": 1000})
 	}
 	hist = getJSON[apiPage[store.HistoryEntry]](t, alice, "/history?page_size=200")
-	if hist.Total != 100 || len(hist.Items) != 100 {
-		t.Fatalf("recent history should be capped at 100: total=%d len=%d", hist.Total, len(hist.Items))
-	}
-	if hist.Items[0].MSPlayed != 1000 || hist.Items[99].MSPlayed != 1000 {
-		t.Fatalf("unexpected recent history items: first=%+v last=%+v", hist.Items[0], hist.Items[99])
-	}
-	fourth := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history?page=4&page_size=40")
-	if fourth.Total != 100 || len(fourth.Items) != 0 {
-		t.Fatalf("history beyond 100 entries should be empty: total=%d len=%d", fourth.Total, len(fourth.Items))
+	if hist.Total != 1 || len(hist.Items) != 1 || hist.Items[0].Track.ID != sunrise.ID || hist.Items[0].MSPlayed != 1000 {
+		t.Fatalf("recent history should dedupe repeated tracks: %+v", hist)
 	}
 	ranking = getJSON[apiPage[store.HistoryRanking]](t, alice, "/history/rankings")
 	if ranking.Total != 2 || ranking.Items[0].Track.ID != sunrise.ID || ranking.Items[0].PlayCount != 106 || ranking.Items[0].TotalMSPlayed != 106500 {
-		t.Fatalf("ranking should include all plays beyond the 100-entry list: %+v", ranking.Items)
+		t.Fatalf("ranking should include all plays beyond the recent list: %+v", ranking.Items)
 	}
 	alice.mustStatus(http.StatusNoContent, "DELETE", "/history", nil)
 	if hist := getJSON[apiPage[store.HistoryEntry]](t, alice, "/history"); hist.Total != 0 {

@@ -23,7 +23,7 @@
 | `favorites` | 用户收藏 |
 | `playlists` | 歌单（用户私有） |
 | `playlist_tracks` | 歌单曲目与排序 |
-| `play_history` | 播放历史（最近播放列表数据源，接口最多返回最近 100 条） |
+| `play_history` | 播放历史（最近播放列表数据源，每个用户每首歌保留最新一条，接口最多返回最近 100 首） |
 | `play_rankings` | 听歌排行统计（与播放历史分离，清空最近播放不影响排行） |
 | `playback_positions` | 用户播放进度 |
 | `scan_jobs` | 媒体库扫描任务与进度 |
@@ -188,7 +188,9 @@
 | `user_id` | TEXT | NOT NULL, FK → users.id | 用户 ID |
 | `track_id` | TEXT | NOT NULL, FK → tracks.id | 歌曲 ID |
 | `played_at` | INTEGER | NOT NULL | 播放时间（Unix 毫秒） |
-| `ms_played` | INTEGER | NOT NULL, DEFAULT 0 | 本次播放时长（毫秒） |
+| `ms_played` | INTEGER | NOT NULL, DEFAULT 0 | 最近一次播放时长（毫秒） |
+
+唯一索引 `(user_id, track_id)`（迁移 008 新增并清理旧的同曲重复记录）：每个用户每首歌只保留最近一次播放记录，重复播放会更新 `played_at` 与 `ms_played`；听歌次数累计在 `play_rankings` 中维护。
 
 ### play_rankings — 听歌排行统计
 
