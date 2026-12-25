@@ -9,6 +9,8 @@ import com.musicx.app.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class SearchStateHolder {
@@ -26,11 +28,21 @@ class AppContainer(context: Context) {
     val api = ApiClient(appContext)
     val session = SessionManager(appContext, api, prefs, scope)
     val playback = PlaybackManager(appContext, api, prefs, scope)
+    val coverColors = CoverColorStore(api, scope)
     val searchState = SearchStateHolder()
 
     init {
+        scope.launch {
+            playback.state
+                .map { it.current }
+                .distinctUntilChanged { old, new ->
+                    old?.id == new?.id && old?.hasCover == new?.hasCover
+                }
+                .collect { coverColors.request(it) }
+        }
         session.onSessionCleared = {
             playback.detach()
+            coverColors.clear()
             searchState.query = ""
             searchState.filter = 0
             searchState.lastQuery = ""

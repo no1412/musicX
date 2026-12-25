@@ -1,7 +1,7 @@
 package com.musicx.app.ui.screens
 
-import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -122,11 +122,8 @@ import com.musicx.app.ui.components.SimpleSeekBar
 import com.musicx.app.ui.components.TrackInfoDialog
 import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
-import androidx.palette.graphics.Palette
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,29 +161,31 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
     }
 
-    var backgroundSeed by remember(trackId) { mutableStateOf<Color?>(null) }
+    val colorMap by container.coverColors.colorsByTrack.collectAsState()
+    val resolvedSeed = trackId?.let { colorMap[it] }?.let { Color(it) }
+    val currentHasCover = current?.hasCover == true
+    val fallbackSeed = MaterialTheme.colorScheme.surfaceVariant
+    var lastSeed by remember { mutableStateOf(resolvedSeed) }
+    LaunchedEffect(resolvedSeed, currentHasCover) {
+        if (resolvedSeed != null) {
+            lastSeed = resolvedSeed
+        } else if (!currentHasCover) {
+            lastSeed = null
+        }
+    }
+    val seedTarget = when {
+        resolvedSeed != null -> resolvedSeed
+        currentHasCover -> lastSeed ?: fallbackSeed
+        else -> fallbackSeed
+    }
+    val animatedSeed by animateColorAsState(
+        targetValue = seedTarget,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "nowPlayingBackgroundSeed",
+    )
     LaunchedEffect(trackId) {
-        backgroundSeed = null
         val id = trackId ?: return@LaunchedEffect
-        val track = container.playback.state.value.current ?: return@LaunchedEffect
-        if (!track.hasCover) return@LaunchedEffect
-        val bytes = withContext(Dispatchers.IO) {
-            container.api.coverBytes(trackCoverPath(id, 160))
-        } ?: return@LaunchedEffect
-        val rgb = withContext(Dispatchers.Default) {
-            runCatching {
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
-                val palette = Palette.from(bitmap).clearFilters().maximumColorCount(16).generate()
-                val color = palette.dominantSwatch?.rgb
-                    ?: palette.vibrantSwatch?.rgb
-                    ?: palette.mutedSwatch?.rgb
-                bitmap.recycle()
-                color
-            }.getOrNull()
-        }
-        if (container.playback.state.value.current?.id == id && rgb != null) {
-            backgroundSeed = Color(rgb)
-        }
+        container.coverColors.request(container.playback.state.value.current?.takeIf { it.id == id })
     }
 
     LaunchedEffect(showQueue, state.index, state.queue.size) {
@@ -229,7 +228,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
             .zIndex(1f),
     ) {
         val isDark = background.luminance() < 0.5f
-        val seed = backgroundSeed ?: MaterialTheme.colorScheme.surfaceVariant
+        val seed = animatedSeed
         val topTint = lerp(background, seed, if (isDark) 0.42f else 0.58f)
         val midTint = lerp(background, seed, if (isDark) 0.28f else 0.36f)
         val softTint = lerp(background, seed, 0.10f)
