@@ -14,6 +14,8 @@ coil = "2.7.0"
 palette = "1.0.0"
 junit = "4.13.2"
 robolectric = "4.16.1"
+# Must match the android-all-instrumented artifact required by Robolectric 4.16.1 for @Config(sdk = [35]).
+robolectricAndroidAll = "15-robolectric-13954326-i7"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -42,6 +44,7 @@ coil-svg = { module = "io.coil-kt:coil-svg", version.ref = "coil" }
 androidx-palette = { module = "androidx.palette:palette-ktx", version.ref = "palette" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-android-all-instrumented = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -121,6 +121,8 @@ $env:JAVA_HOME='D:\soft\soft_64\Java\jdk-17.0.2'
 .\gradlew.bat :app:assembleRelease             # 产物 app/build/outputs/apk/release/app-release*.apk
 ```
 
+Robolectric 运行时依赖 `android-all-instrumented`（当前 `@Config(sdk = [35])` 对应 `15-robolectric-13954326-i7`）已固定配置在 `android/gradle/libs.versions.toml` 中：Gradle 提供 `syncRobolectricRuntimeDeps` 任务把 jar 同步到 `android/app/build/robolectric-deps`，单元测试通过 `robolectric.dependency.dir` 直接读取本地 jar 并设置 `robolectric.offline=true`，不再在测试执行时访问 Maven Central，避免 CI 网络抖动导致全部 Robolectric 测试失败。升级 Robolectric 版本或修改 `@Config(sdk = [...])` 时需同步更新 `robolectricAndroidAll` 版本。
+
 安装到设备/模拟器：
 
 ```powershell
@@ -196,7 +198,7 @@ PowerShell 生成 keystore 的 Base64：
 
 ### 测试矩阵与 CI
 
-GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`android-v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；推送 `android-vX.Y.Z` 标签时还会校验标签版本与 `android/gradle.properties` 中的 `musicx.versionName` 一致，使用四个签名 Secrets 构建已签名 Release APK、校验证书，并自动创建或更新 GitHub Release 上传 `musicx-android-X.Y.Z.apk`。`.github/workflows/docker-publish.yml` 在 `main` 分支提交和服务端 `v*.*.*` 标签推送时构建并推送镜像，服务端与 Android 的发布标签互不触发。
+GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在分支提交（改动包含 `android/**` 或该工作流文件）、`android-v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；推送 `android-vX.Y.Z` 标签时还会校验标签版本与 `android/gradle.properties` 中的 `musicx.versionName` 一致，使用四个签名 Secrets 构建已签名 Release APK、校验证书，并自动创建或更新 GitHub Release 上传 `musicx-android-X.Y.Z.apk`。`.github/workflows/docker-publish.yml` 在 `main` 分支提交和服务端 `v*.*.*` 标签推送时构建并推送镜像，服务端与 Android 的发布标签互不触发。
 
 本地/CI 离线测试矩阵：
 

@@ -70,6 +70,7 @@ cd android
   - Compose UI 测试使用 `createComposeRule()` + Robolectric `@GraphicsMode(NATIVE)`，不启动真机 Activity、不依赖网络/账号，适合 CI。
   - 测试依赖：`testImplementation(platform(libs.androidx.compose.bom))`、`testImplementation(libs.androidx.compose.ui.test.junit4)`。
   - `android { testOptions { unitTests.isIncludeAndroidResources = true; animationsDisabled = true } }`。
+  - Robolectric 的 `android-all-instrumented` 运行时 jar 不要依赖测试执行时联网下载：在 `libs.versions.toml` 固定 `robolectricAndroidAll` 版本（须与 `@Config(sdk = [...])` 及 Robolectric 版本匹配），用独立 Gradle configuration + `Sync` 任务复制到 `build/robolectric-deps`，并给所有 `Test` 任务设置 `robolectric.dependency.dir` 与 `robolectric.offline=true`；升级 Robolectric 或 SDK 时同步更新该版本。
 - 常见测试点：
   - 存储/偏好/会话 URL 归一化与拒绝非法输入（只允许 `http/https`，空值和带非 HTTP scheme 应返回失败）。
   - 播放队列快照序列化、按服务器+账号隔离、覆盖与精准清除。
@@ -173,7 +174,6 @@ adb shell am instrument -w -r `
 ```yaml
 on:
   push:
-    branches: [main]
     tags: ['android-v*.*.*']
     paths:
       - 'android/**'
