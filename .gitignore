@@ -29,6 +29,7 @@ Thumbs.db
 
 # Android build output / local config
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/**/build/
 android/.idea/
