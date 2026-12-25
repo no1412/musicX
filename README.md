@@ -60,9 +60,10 @@
 ├── web/                     # React 前端（Vite）
 │   └── src/{components,hooks,lib,pages,stores}
 ├── android/                 # 原生 Android 客户端（Kotlin + Compose + Media3）
-├── docs/android.md          # Android 客户端说明、构建与限制
+├── docs/android.md          # Android 客户端说明、构建、发布与测试
 ├── docs/database.md         # 数据库表与字段说明（数据字典）
 ├── docs/screenshots/        # README 界面截图
+├── .github/workflows/       # Docker 发布与 Android CI 工作流
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -139,8 +140,9 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 仓库内 `android/` 目录提供原生 Android 客户端（包名 `com.musicx.app`，最低 Android 8.0 / API 26，编译目标 API 36），直接复用本文档描述的 `/api/v1`，无需修改服务端。
 
 - 支持登录、首页、歌曲/专辑/歌手浏览、搜索、收藏、歌单管理（含封面与排序）、历史/排行、后台播放与锁屏控制、断点续播、转码播放与逻辑进度拖动。
-- 不包含管理员后台与离线下载；详细功能、架构、构建命令和已知限制见 [docs/android.md](docs/android.md)。
-- 快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
+- 不包含管理员后台与离线下载；详细功能、架构、构建命令、发布签名和已知限制见 [docs/android.md](docs/android.md)。
+- 当前版本 `1.0.0`；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
+- 测试与发布：`:app:testDebugUnitTest`（含离线 Compose UI 测试）、`:app:lintDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`（通过 `MUSICX_RELEASE_*` 环境变量提供发布签名，启用 R8 压缩与资源压缩）；GitHub Actions 工作流 `.github/workflows/android-ci.yml` 会自动执行上述测试与构建。
 
 ## 环境变量
 
@@ -266,7 +268,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 
 ## V1 范围与已知限制
 
-- 不包含：有声书、MV、原生移动端、DLNA、P2P、外部刮削、无缝播放/淡入淡出/均衡器、音源下载。
+- 不包含：有声书、MV、DLNA、P2P、外部刮削、无缝播放/淡入淡出/均衡器、音源下载（原生 Android 客户端见上文，不含管理后台与离线下载）。
 - 转码定位通过 `start` 秒偏移实现，前端拖动进度条后会以新偏移重新发起转码流请求；转码流本身不支持字节范围请求，也不走 HTTP 缓存。
 - 旧版浏览器对 FLAC/OGG/M4A 的原生支持不一致时，前端会按 `canPlayType` 判断并自动回退到转码流。
 - 转码与封面抽取需要 FFmpeg；Docker 镜像已内置，本地运行时需自行安装并确保 `ffmpeg` / `ffprobe` 可用。

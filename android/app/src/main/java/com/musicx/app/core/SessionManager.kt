@@ -68,7 +68,10 @@ class SessionManager(
     fun normalizeServerUrl(input: String): String? {
         var raw = input.trim()
         if (raw.isEmpty()) return null
-        if (!raw.startsWith("http://") && !raw.startsWith("https://")) raw = "http://$raw"
+        if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
+            if (raw.contains("://")) return null
+            raw = "http://$raw"
+        }
         val parsed = raw.toHttpUrlOrNull() ?: return null
         if (parsed.scheme != "http" && parsed.scheme != "https") return null
         return parsed.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().trimEnd('/')

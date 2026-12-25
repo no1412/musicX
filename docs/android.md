@@ -15,7 +15,7 @@
 - 队列：播放全部、随机播放全部（`/tracks/random` 懒加载分页扩展）、顺序/列表循环/单曲循环、随机播放、下一首播放、加入队列、队列移除、队列面板自动定位当前歌曲、清空队列；按「服务器 + 账号」保存本地快照，启动后恢复并保持暂停。
 - 个人数据：收藏、歌单创建/编辑/删除、添加/移除/上移下移排序、歌单内筛选歌曲、添加到歌单弹窗按名称/简介筛选、歌单封面（自动/歌曲/上传图片）、最近播放（支持播放全部与清空历史）、听歌排行、进度续播。
 - 设置：转码码率（跟随原文件/128/192/256/320 kbps）、主题（跟随系统/深色/浅色）、清除当前账号队列快照、清除封面缓存、清除最近搜索、更换服务器。
-- 暂不包含：管理员后台（媒体库扫描、用户管理、备份、转码缓存设置）、离线下载、同步歌词（v1 歌词为文本滚动展示）。
+- 暂不包含：管理员后台（媒体库扫描、用户管理、备份、转码缓存设置）、离线下载、歌词翻译/歌词搜索。
 
 ## 技术栈
 
@@ -25,7 +25,7 @@
 | 播放 | AndroidX Media3 1.8.1（ExoPlayer + MediaSessionService + OkHttpDataSource） |
 | 网络 | OkHttp 4.12.0 + kotlinx.serialization JSON（SnakeCase 命名策略） |
 | 图片 | Coil 2.7.0 + `coil-svg`，与 API 共用带 Cookie 的 OkHttpClient |
-| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26 |
+| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26、版本 `1.0.0`（versionCode 1） |
 | 依赖注入 | 手动容器 `AppContainer`（Application 级单例），无代码生成依赖 |
 
 包名：`com.musicx.app`。
@@ -51,9 +51,11 @@ android/
 │       ├── Format.kt / theme/Theme.kt
 │       ├── components/                 # TrackRow、AddToPlaylistSheet、CoverImage、MiniPlayer 等
 │       └── screens/                    # Auth/Home/Library/Search/Detail/Playlists/Mine/Settings/NowPlaying
-├── app/src/test/...                    # JVM 单元测试（来源判定、快照序列化、格式化）
+├── app/src/test/...                    # JVM 单元测试 + Robolectric Compose UI 测试
+├── app/src/androidTest/...             # 可选的真机集成测试（缺少账号参数时自动跳过）
+├── app/proguard-rules.pro              # R8 混淆保留规则（kotlinx.serialization）
 ├── gradle/libs.versions.toml
-└── README 对应构建命令见下
+└── 构建与发布命令见下
 ```
 
 ## 关键实现说明
@@ -112,9 +114,11 @@ systemProp.http.nonProxyHosts=localhost|127.0.0.1|192.168.1.*
 cd android
 $env:JAVA_HOME='D:\soft\soft_64\Java\jdk-17.0.2'
 
-.\gradlew.bat :app:assembleDebug          # 产物 app/build/outputs/apk/debug/app-debug.apk
-.\gradlew.bat :app:testDebugUnitTest      # JVM 单元测试
-.\gradlew.bat :app:lintDebug              # Android Lint
+.\gradlew.bat :app:testDebugUnitTest           # JVM 单元测试（含 Robolectric Compose UI 测试）
+.\gradlew.bat :app:lintDebug                   # Android Lint
+.\gradlew.bat :app:assembleDebug               # 产物 app/build/outputs/apk/debug/app-debug.apk
+.\gradlew.bat :app:assembleDebugAndroidTest    # 产物 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+.\gradlew.bat :app:assembleRelease             # 产物 app/build/outputs/apk/release/app-release*.apk
 ```
 
 安装到设备/模拟器：
@@ -125,19 +129,59 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 模拟器访问宿主机本地服务用 `10.0.2.2:<端口>`，访问线上服务直接填 `http://192.168.1.12:8008`。真机需与服务器在同一局域网或 VPN。
 
+### 发布构建与签名
+
+Release 构建启用 R8 代码压缩/混淆与资源压缩（`isMinifyEnabled = true`、`isShrinkResources = true`），`proguard-rules.pro` 保留 kotlinx.serialization 生成的 serializer 与 companion 对象；混淆映射输出在 `android/app/build/outputs/mapping/release/mapping.txt`，发布时请归档该文件用于崩溃堆栈还原。
+
+签名由四个环境变量控制（不要把 keystore 或口令写入仓库）：
+
+- `MUSICX_RELEASE_STORE_FILE`：keystore 文件路径（相对 `android/` 或绝对路径）
+- `MUSICX_RELEASE_STORE_PASSWORD`：keystore 口令
+- `MUSICX_RELEASE_KEY_ALIAS`：密钥别名
+- `MUSICX_RELEASE_KEY_PASSWORD`：密钥口令
+
+四个变量全部配置后生成已签名 `app-release.apk`；只配置其中一部分时 Gradle 配置阶段会直接抛出明确错误，避免误产出未签名包；全部未配置时生成未签名 `app-release-unsigned.apk`（适合 CI 仅验证构建）。示例：
+
+```powershell
+cd android
+$env:JAVA_HOME='D:\soft\soft_64\Java\jdk-17.0.2'
+$env:MUSICX_RELEASE_STORE_FILE='C:\path\to\release.jks'
+$env:MUSICX_RELEASE_STORE_PASSWORD='<keystore 口令>'
+$env:MUSICX_RELEASE_KEY_ALIAS='<别名>'
+$env:MUSICX_RELEASE_KEY_PASSWORD='<密钥口令>'
+.\gradlew.bat :app:assembleRelease
+
+# 校验签名与版本
+D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\apksigner.bat verify --verbose --print-certs app\build\outputs\apk\release\app-release.apk
+D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\aapt2.exe dump badging app\build\outputs\apk\release\app-release.apk
+```
+
+首次发布前请用 `keytool` 在仓库外自行生成并妥善备份发布 keystore（丢失后将无法覆盖升级已安装的客户端）；调试签名与发布签名不同，测试发布包前需先卸载调试版本。
+
+### 测试矩阵与 CI
+
+GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `android/**` 变更时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物。
+
+本地/CI 离线测试矩阵：
+
+- JVM 单元测试（26 个用例，12 个测试类）：Cookie 持久化、会话与服务器地址校验、偏好设置与最近搜索、播放队列恢复/定时关闭、快照序列化与按账号隔离、来源判定与转码逻辑时间轴、LRC 解析、格式化、Robolectric Activity/Application 启动，以及 `AuthScreenTest` 对单页登录/注册提交与提示文案的 Compose UI 测试（Robolectric + `createComposeRule`，无需网络与账号）。
+- Android Lint（`:app:lintDebug`）。
+- 构建校验：Debug APK、androidTest APK、Release APK（R8 压缩/资源压缩/签名配置检查）。
+- 真机回归（可选，需临时测试账号与真机）：`HeadlessPlaybackTest`、`HeadlessPersonalDataTest`、`HeadlessQueuePagingTest` 已验证当前版本；`DeviceIntegrationTest`、`UiOptimizationTest` 在允许 instrumentation 启动 Activity 与注入手势的设备上运行。
+
 ### 本地测试账号
 
 不要在真实账号上做收藏、进度、歌单、历史等写操作测试。请管理员创建临时普通测试用户，测试完成后按项目规范删除临时用户/测试数据，避免污染线上数据。
 
 ### 设备端集成测试（可选）
 
-`android/app/src/androidTest` 内置两个需要临时测试账号参数的设备端测试，缺少参数时会自动跳过，不影响默认构建：
+`android/app/src/androidTest` 内置需要临时测试账号参数的设备端测试，缺少 `mxServer` / `mxUser` / `mxPass` 参数时会自动跳过，不影响默认构建：
 
 - `HeadlessPlaybackTest`：不启动 Activity，直接验证连接/登录/Cookie、首页接口、原生流播放与 seek、暂停恢复、APE 转码流播放与逻辑时间轴 seek，以及按 Home 后后台继续播放、`PlaybackService` 运行、MediaSession 注册和带歌曲标题的媒体通知。
 - `HeadlessPersonalDataTest`：不启动 Activity，验证收藏、歌单 CRUD/加歌/移除/排序/封面、历史与排行清空隔离、昵称/头像/密码修改等 M4 个人数据链路。
-- `DeviceIntegrationTest`：Compose UI 端到端测试，覆盖单页登录、搜索、播放、两类播放源以及后台播放。
 - `HeadlessQueuePagingTest`：验证资料库分页队列按原排序续页（页面数据与队列顺序一致）以及随机播放全部队列按需追加下一页。
-- `UiOptimizationTest`：基于 UiAutomator 的可选 UI 回归，覆盖搜索返回结果保持、海报切换歌词、海报下滑返回；在 MIUI 上同样需要开启「USB调试（安全设置）」后才能注入点击手势。
+- `DeviceIntegrationTest`：Compose UI 端到端测试，覆盖单页登录、搜索、播放、两类播放源以及后台播放（需要设备允许 instrumentation 启动 Activity）。
+- `UiOptimizationTest`：基于 UiAutomator 的可选 UI 回归，覆盖搜索返回结果保持、海报切换歌词、海报下滑返回（需要设备允许 UiAutomator 注入点击/滑动）。
 
 ```powershell
 adb install -r app\build\outputs\apk\debug\app-debug.apk
@@ -147,7 +191,7 @@ adb shell am instrument -w -e class com.musicx.app.HeadlessPlaybackTest `
   com.musicx.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-部分小米/红米机型需要先在开发者选项中开启「USB安装」与「USB调试（安全设置）」，否则设备端 UI 自动化测试的 Activity 启动或输入注入会被系统拦截。
+部分小米/红米机型（MIUI）需要先在开发者选项中开启「USB安装」与「USB调试（安全设置）」，否则设备端 UI 自动化测试的 instrumentation Activity 启动或输入注入会被系统拦截（表现为 `Process crashed` / 点击无效）；此时可先运行不依赖 Activity 启动与手势注入的 `Headless*` 测试，并在开启该安全设置后重新执行完整 UI 测试。实测设备（Xiaomi 11 / Android 12 / MIUI 13）上三个 `Headless*` 测试通过；Debug 与签名 Release 包均可安装启动，Release 包正确显示登录页与版本 `1.0.0`。
 
 ## 已知限制
 
