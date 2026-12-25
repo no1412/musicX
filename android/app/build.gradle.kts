@@ -75,7 +75,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
-    implementation(libs.androidx.palette)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
