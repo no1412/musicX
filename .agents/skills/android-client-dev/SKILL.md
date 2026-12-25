@@ -112,6 +112,17 @@ adb shell am instrument -w -r `
   - keystore 路径不存在时给出明确错误；路径支持相对 `android/` 或绝对路径。
 - 发布 keystore 需自行生成并备份，仓库不保存任何 keystore。
 
+### GitHub Actions 签名与 Release
+
+- Repository Secrets：
+  - `MUSICX_RELEASE_KEYSTORE_BASE64`：keystore 的 Base64
+  - `MUSICX_RELEASE_STORE_PASSWORD`
+  - `MUSICX_RELEASE_KEY_ALIAS`
+  - `MUSICX_RELEASE_KEY_PASSWORD`
+- 标签推送 `android-vX.Y.Z` 时：校验标签版本 → 检查四个 Secrets → 解码 keystore 到 `$RUNNER_TEMP` 并写入 `GITHUB_ENV` → 签名构建 → `apksigner` 校验 v2 签名 → `gh release create/upload` 上传 `musicx-android-X.Y.Z.apk`。
+- 非标签构建不注入签名 Secrets（产出未签名 Release 仅作验证）。
+- 工作流需 `permissions: contents: write` 才能创建/更新 GitHub Release。
+
 ### R8 压缩与资源压缩
 
 - Release 启用：
@@ -175,7 +186,7 @@ on:
 ```
 
 - Android 发布标签推送时校验标签版本（去掉 `android-v` 前缀）与 `android/gradle.properties` 的 `musicx.versionName` 一致，避免客户端版本与标签不一致。
-- Android CI 步骤模板：Checkout → 校验发布标签版本 → JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
+- Android CI 步骤模板：Checkout → 校验发布标签版本 → 准备签名 Secrets（仅标签发布）→ JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 校验 Release APK 签名（仅标签发布）→ 上传 APK 产物 → 发布 GitHub Release（仅标签发布）。
 - 修改工作流触发条件后同步更新项目文档中的 CI 说明，并检查 YAML 缩进与重复键。
 
 ## 收尾检查清单

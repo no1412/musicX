@@ -149,7 +149,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 服务端与 Android 客户端使用独立的版本线，互不影响：
 
 - **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送同名 Docker 镜像，同时通过 `-ldflags` 注入 `server.Version`；`main` 分支提交构建 `latest` 镜像并使用 `VERSION` 值。
-- **Android 客户端**：独立使用 `android/gradle.properties` 中的 `musicx.versionName` 与 `musicx.versionCode`。推送 `android-vX.Y.Z` 标签触发 Android CI 发布构建，工作流会校验标签与 `musicx.versionName` 一致；每次对外发布需手动递增 `musicx.versionCode`。
+- **Android 客户端**：独立使用 `android/gradle.properties` 中的 `musicx.versionName` 与 `musicx.versionCode`。推送 `android-vX.Y.Z` 标签触发 Android CI 发布构建，工作流会校验标签与 `musicx.versionName` 一致；配置发布签名 Secrets 后会自动签名、校验并发布 GitHub Release APK（详见 `docs/android.md`）；每次对外发布需手动递增 `musicx.versionCode`。
 - 发布标签前缀不同，服务端标签 `vX.Y.Z` 不会触发 Android 发布构建，`android-vX.Y.Z` 也不会触发 Docker 镜像发布。
 
 ## 环境变量

@@ -127,7 +127,7 @@ $env:JAVA_HOME='D:\soft\soft_64\Java\jdk-17.0.2'
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-模拟器访问宿主机本地服务用 `10.0.2.2:<端口>`，访问线上服务直接填 `http://192.168.1.12:8008`。真机需与服务器在同一局域网或 VPN。
+模拟器访问宿主机本地服务用 `10.0.2.2:<端口>`，访问线上服务填实际服务器地址（例如 `http://<服务器地址>:8008`）。真机需与服务器在同一局域网或 VPN。
 
 ### 发布构建与签名
 
@@ -161,15 +161,42 @@ $env:MUSICX_RELEASE_KEY_PASSWORD='<密钥口令>'
 .\gradlew.bat :app:assembleRelease
 
 # 校验签名与版本
-D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\apksigner.bat verify --verbose --print-certs app\build\outputs\apk\release\app-release.apk
-D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\aapt2.exe dump badging app\build\outputs\apk\release\app-release.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --verbose --print-certs app\build\outputs\apk\release\app-release.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\aapt2.exe" dump badging app\build\outputs\apk\release\app-release.apk
 ```
 
 首次发布前请用 `keytool` 在仓库外自行生成并妥善备份发布 keystore（丢失后将无法覆盖升级已安装的客户端）；调试签名与发布签名不同，测试发布包前需先卸载调试版本。
 
+### GitHub Actions 自动签名与发布
+
+在 GitHub 仓库 **Settings → Secrets and variables → Actions** 配置四个 Repository secrets：
+
+| Secret | 内容 |
+| --- | --- |
+| `MUSICX_RELEASE_KEYSTORE_BASE64` | 发布 keystore 文件的 Base64 字符串 |
+| `MUSICX_RELEASE_STORE_PASSWORD` | keystore 口令 |
+| `MUSICX_RELEASE_KEY_ALIAS` | 密钥别名 |
+| `MUSICX_RELEASE_KEY_PASSWORD` | 密钥口令 |
+
+PowerShell 生成 keystore 的 Base64：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\keys\musicx-release.jks')) | Set-Clipboard
+```
+
+推送 `android-vX.Y.Z` 标签时，`.github/workflows/android-ci.yml` 会：
+
+1. 校验标签版本与 `android/gradle.properties` 的 `musicx.versionName` 一致；
+2. 检查四个 Secrets 是否齐全（缺失直接失败），把 Base64 解码到 runner 临时目录 `$RUNNER_TEMP/release.jks`，并注入 `MUSICX_RELEASE_*` 环境变量；
+3. 构建已签名 Release APK；
+4. 用 `apksigner` 校验签名（要求 v2 签名通过）；
+5. 创建或更新 GitHub Release `android-vX.Y.Z`，上传 `musicx-android-X.Y.Z.apk`。
+
+非标签构建不会注入签名 Secrets，仍执行未签名 Release 构建用于验证；keystore 与口令只在 runner 临时环境使用，不会进入仓库或上传的 artifact。
+
 ### 测试矩阵与 CI
 
-GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`android-v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；推送 `android-vX.Y.Z` 标签时还会校验标签版本与 `android/gradle.properties` 中的 `musicx.versionName` 一致。`.github/workflows/docker-publish.yml` 在 `main` 分支提交和服务端 `v*.*.*` 标签推送时构建并推送镜像，服务端与 Android 的发布标签互不触发。
+GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`android-v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；推送 `android-vX.Y.Z` 标签时还会校验标签版本与 `android/gradle.properties` 中的 `musicx.versionName` 一致，使用四个签名 Secrets 构建已签名 Release APK、校验证书，并自动创建或更新 GitHub Release 上传 `musicx-android-X.Y.Z.apk`。`.github/workflows/docker-publish.yml` 在 `main` 分支提交和服务端 `v*.*.*` 标签推送时构建并推送镜像，服务端与 Android 的发布标签互不触发。
 
 本地/CI 离线测试矩阵：
 
