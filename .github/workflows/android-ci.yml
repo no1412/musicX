@@ -3,7 +3,7 @@ name: Android CI
 on:
   push:
     branches: [main]
-    tags: ['v*.*.*']
+    tags: ['android-v*.*.*']
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
@@ -30,6 +30,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify Android version tag
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        run: |
+          expected="${GITHUB_REF_NAME#android-v}"
+          actual="$(sed -n 's/^musicx\.versionName=//p' gradle.properties | tr -d ' \r')"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::Tag android-v$expected does not match android/gradle.properties musicx.versionName=$actual"
+            exit 1
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

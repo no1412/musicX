@@ -141,8 +141,16 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 - 支持登录、首页、歌曲/专辑/歌手浏览、搜索、收藏、歌单管理（含封面与排序）、历史/排行、后台播放与锁屏控制、断点续播、转码播放与逻辑进度拖动。
 - 不包含管理员后台与离线下载；详细功能、架构、构建命令、发布签名和已知限制见 [docs/android.md](docs/android.md)。
-- 当前版本 `1.0.0`；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
+- 当前版本 `0.1.0`（由 `android/gradle.properties` 的 `musicx.versionName` / `musicx.versionCode` 控制，独立于服务端版本）；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
 - 测试与发布：`:app:testDebugUnitTest`（含离线 Compose UI 测试）、`:app:lintDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`（通过 `MUSICX_RELEASE_*` 环境变量提供发布签名，启用 R8 压缩与资源压缩）；GitHub Actions 工作流 `.github/workflows/android-ci.yml` 会自动执行上述测试与构建。
+
+## 版本与发布标签
+
+服务端与 Android 客户端使用独立的版本线，互不影响：
+
+- **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送同名 Docker 镜像，同时通过 `-ldflags` 注入 `server.Version`；`main` 分支提交构建 `latest` 镜像并使用 `VERSION` 值。
+- **Android 客户端**：独立使用 `android/gradle.properties` 中的 `musicx.versionName` 与 `musicx.versionCode`。推送 `android-vX.Y.Z` 标签触发 Android CI 发布构建，工作流会校验标签与 `musicx.versionName` 一致；每次对外发布需手动递增 `musicx.versionCode`。
+- 发布标签前缀不同，服务端标签 `vX.Y.Z` 不会触发 Android 发布构建，`android-vX.Y.Z` 也不会触发 Docker 镜像发布。
 
 ## 环境变量
 

@@ -10,13 +10,18 @@ RUN npm run build
 # ---------- Stage 2: build the Go backend (static, pure-Go SQLite) ----------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-builder
 ARG TARGETARCH
+ARG MUSICX_VERSION
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY="${GOPROXY}"
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
+COPY VERSION ./
 COPY backend/ ./
-RUN GOARCH="${TARGETARCH:-$(go env GOARCH)}" CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/musicx ./cmd/musicx
+RUN VERSION_VALUE="${MUSICX_VERSION:-$(tr -d ' \r\n' < VERSION)}" \
+    && GOARCH="${TARGETARCH:-$(go env GOARCH)}" CGO_ENABLED=0 GOOS=linux go build -trimpath \
+        -ldflags="-s -w -X musicx/internal/server.Version=${VERSION_VALUE}" \
+        -o /out/musicx ./cmd/musicx
 
 # ---------- Stage 3: minimal runtime with FFmpeg ----------
 FROM alpine:3.21

@@ -29,6 +29,16 @@ if (releaseSigningConfigured && !rootProject.file(releaseSigningValues[0]!!).exi
     )
 }
 
+val appVersionName = providers.gradleProperty("musicx.versionName").getOrElse("0.1.0").trim()
+if (appVersionName.isEmpty()) {
+    throw GradleException("musicx.versionName must not be empty")
+}
+val appVersionCode = providers.gradleProperty("musicx.versionCode").getOrElse("1").trim().toIntOrNull()
+    ?: throw GradleException("musicx.versionCode must be a positive integer")
+if (appVersionCode < 1) {
+    throw GradleException("musicx.versionCode must be a positive integer")
+}
+
 android {
     namespace = "com.musicx.app"
     compileSdk = 36
@@ -37,8 +47,8 @@ android {
         applicationId = "com.musicx.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
+        MUSICX_VERSION: "${MUSICX_VERSION:-}"
         GOPROXY: "${GOPROXY:-https://proxy.golang.org,direct}"
         NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmjs.org/}"
     image: musicx:latest
