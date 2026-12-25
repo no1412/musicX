@@ -40,6 +40,6 @@ android/captures/
 *.jks
 
 # Local skill credentials / runtime
-.opencode/skills/*/local.env
-.opencode/skills/*/runtime/
-.opencode/skills/*/scripts/__pycache__/
+.agents/skills/*/local.env
+.agents/skills/*/runtime/
+.agents/skills/*/scripts/__pycache__/

@@ -1,5 +1,5 @@
 ---
-name: Android Client Testing & Release
+name: android-client-dev
 description: 通用 Android 客户端（Kotlin + Compose + Gradle）开发、测试、发布签名、R8 压缩、GitHub Actions 与真机回归流程，并包含 MusicX Android 客户端的项目约定与 MIUI 真机限制。适用于 Android 构建发版、CI 触发条件调整、Compose/Robolectric 测试和真机测试排查。
 ---
 

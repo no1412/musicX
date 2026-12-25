@@ -1,7 +1,7 @@
 """Pack the local MusicX source tree and sync it to the live host.
 
-Excludes node_modules/dist/.git/runtime data/secrets and the .opencode skill
-directory so local.env is never uploaded. Archive is kept in skill runtime/.
+Excludes node_modules/dist/.git/runtime data/secrets and the .agents/.opencode
+skill directories so local.env is never uploaded. Archive is kept in skill runtime/.
 """
 
 import os
@@ -17,7 +17,7 @@ import paramiko  # noqa: E402
 ROOT = LOCAL_REPO
 ARCHIVE = RUNTIME_DIR / "musicx-src.tar.gz"
 
-EXCLUDE_DIRS = {"web/node_modules", "web/dist", "backend/data", "data", "media", "backups", ".git", ".opencode"}
+EXCLUDE_DIRS = {"web/node_modules", "web/dist", "backend/data", "data", "media", "backups", ".git", ".agents", ".opencode"}
 EXCLUDE_FILES = {
     "backend/build.log",
     "backend/vet.log",

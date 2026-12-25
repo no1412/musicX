@@ -6,7 +6,7 @@
 | --- | --- |
 | `skill_env.py` / `skill_env.mjs` | 读取 `local.env`，提供主机、路径、token、工具路径、runtime 目录常量；Python 版把 `runtime/pylib` 加入 `sys.path`（paramiko 等依赖）。 |
 | `deploy_live.py` | 一键上传源码 + 上传 rebuild.sh + 远程构建/重建容器。 |
-| `upload_src.py` | 打包仓库源码（排除 `.opencode`/本地.env/构建产物/数据）并通过 SFTP+tar 同步到线上目录。 |
+| `upload_src.py` | 打包仓库源码（排除 `.agents`/`.opencode`/本地.env/构建产物/数据）并通过 SFTP+tar 同步到线上目录。 |
 | `remote_put.py` | SFTP 上传单文件到线上。 |
 | `remote_run.py` | SSH 执行远程命令；自动导出 `MX_REMOTE_DIR`/`MX_REMOTE_DB`/`MX_SUDO_PASS`。 |
 | `rebuild.sh` | 在线上用 Docker 构建并强制重建 musicx 容器，做基本 HTTP 检查；sudo 密码来自 `MX_SUDO_PASS`。 |

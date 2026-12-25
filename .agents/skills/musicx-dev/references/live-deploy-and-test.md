@@ -25,7 +25,7 @@ npm run build
 ```powershell
 # 推荐：一条命令（先确保本地 test/build 均通过）
 # 用本地配置的 Python（MX_PYTHON）或 python/python3 执行
-& $PY '.opencode\skills\musicx-dev\scripts\deploy_live.py'
+& $PY '.agents\skills\musicx-dev\scripts\deploy_live.py'
 
 # 等价手动步骤：
 & $PY scripts/upload_src.py
@@ -33,7 +33,7 @@ npm run build
 & $PY scripts/remote_run.py "sh /tmp/rebuild.sh"
 ```
 
-- `upload_src.py` 会排除 `.git`、`node_modules`、`web/dist`、数据目录、`.opencode`（含 local.env），不会泄露本地凭据。
+- `upload_src.py` 会排除 `.git`、`node_modules`、`web/dist`、数据目录、`.agents`/`.opencode`（含 local.env），不会泄露本地凭据。
 - 部署前需在 `local.env` 配置 `MX_HOST`、`MX_SSH_USER`、`MX_SSH_PASS`、`MX_REMOTE_DIR` 等变量；未配置时脚本会报错提示，不要把真实值写进仓库文件。
 - `rebuild.sh` 在线上执行 `docker compose build` + `up -d --force-recreate` + 本地 curl 检查；sudo 密码由 `remote_run.py` 从 `local.env` 通过环境变量导出，不写进脚本文件。应用监听端口可由 `MX_APP_PORT` 覆盖（默认 8008）。
 - 部署后确认 `/api/v1/health`、`/api/v1/auth/status`、静态资源、SPA 路由返回 200。
@@ -67,15 +67,15 @@ npm run build
 
 ```powershell
 # API 冒烟（需要先 open_live_session.py）
-node .opencode\skills\musicx-dev\scripts\live_smoke.mjs
+node .agents\skills\musicx-dev\scripts\live_smoke.mjs
 
 # Chrome CDP 回归脚本（使用 runtime/live_token.txt；截图/输出写入 runtime/）
-node .opencode\skills\musicx-dev\scripts\verify_ui_regression.mjs
-node .opencode\skills\musicx-dev\scripts\verify_iter_features.mjs
-node .opencode\skills\musicx-dev\scripts\verify_persist_public.mjs
+node .agents\skills\musicx-dev\scripts\verify_ui_regression.mjs
+node .agents\skills\musicx-dev\scripts\verify_iter_features.mjs
+node .agents\skills\musicx-dev\scripts\verify_persist_public.mjs
 
 # 重新生成 README 截图（输出到 docs/screenshots/）
-node .opencode\skills\musicx-dev\scripts\capture_shots.mjs
+node .agents\skills\musicx-dev\scripts\capture_shots.mjs
 ```
 
 注意：

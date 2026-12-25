@@ -1,5 +1,5 @@
 ---
-name: MusicX Project Development
+name: musicx-dev
 description: MusicX（Go + React/TypeScript + SQLite + Docker 自托管音乐库）的完整项目上下文、硬性约束、测试构建命令、线上部署/验证/清理流程，以及可复用的 SSH、临时登录会话、数据库检查与 Chrome CDP 截图/回归脚本。
 ---
 
@@ -25,7 +25,7 @@ description: MusicX（Go + React/TypeScript + SQLite + Docker 自托管音乐库
 
 ```powershell
 # 将本地 local.env 加载到当前 PowerShell 会话（可选；脚本自身会自动读取）
-Get-Content .opencode\skills\musicx-dev\local.env | ForEach-Object {
+Get-Content .agents\skills\musicx-dev\local.env | ForEach-Object {
   if ($_ -match '^\s*([^#=]+?)\s*=\s*(.*)$') { Set-Item "Env:$($Matches[1])" $Matches[2].Trim().Trim('"').Trim("'") }
 }
 
@@ -43,8 +43,8 @@ Set-Location ../web; npm run build
 所有脚本位于 `scripts/`，自动读取 `local.env`（可用 `local.env.example` 重建配置；缺少必需 `MX_*` 时会报错提示）。截图、token、下载的 DB 等只写入 `runtime/`（已忽略）。
 
 ```powershell
-$PY = (Get-Content .opencode\skills\musicx-dev\local.env | Select-String '^MX_PYTHON=').ToString().Split('=',2)[1]
-$S  = '.opencode\skills\musicx-dev\scripts'
+$PY = (Get-Content .agents\skills\musicx-dev\local.env | Select-String '^MX_PYTHON=').ToString().Split('=',2)[1]
+$S  = '.agents\skills\musicx-dev\scripts'
 
 # 1) 一键部署（先通过本地测试/构建）
 & $PY "$S\deploy_live.py"

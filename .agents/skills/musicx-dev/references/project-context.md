@@ -79,7 +79,7 @@
 
 - `go test` 需要设置 `GOTOOLCHAIN=local`、`GOPROXY=https://goproxy.cn,direct`、`GOSUMDB=sum.golang.google.cn`，以及 `MUSICX_TEST_FFMPEG`/`MUSICX_TEST_FFPROBE` 指向可用 FFmpeg。
 - Windows PowerShell 直接 `python -c` 带引号/反斜杠容易失败且中文易乱码：优先写临时 `.py` 文件；需要正确显示中文时设置 `$env:PYTHONIOENCODING='utf-8'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8`。
-- Git 有 CRLF 警告正常；不要提交 `web/dist`、DB、日志、`.opencode/skills/*/local.env`、`runtime/`。
+- Git 有 CRLF 警告正常；不要提交 `web/dist`、DB、日志、`.agents/skills/*/local.env`、`runtime/`。
 - 线上真实用户/歌单可能随时变化：验证脚本创建临时用户/歌单后必须清理；不要删除非自己创建的账号或改真实歌单。
 - 线上应用 admin 密码未知/与 SSH 不同：通过 `open_live_session.py` 往 DB 插入临时 admin session（UA `readme-shots`，1h TTL）再调用 API；结束后用 `close_live_session.py` 删除并清理 `runtime/live_token.txt`。
 - 旧数据中的 NBSP 等合法字符可能被 `latin1` 检测误报；检查 suspicious 时要区分。
