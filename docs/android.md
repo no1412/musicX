@@ -25,7 +25,7 @@
 | 播放 | AndroidX Media3 1.8.1（ExoPlayer + MediaSessionService + OkHttpDataSource） |
 | 网络 | OkHttp 4.12.0 + kotlinx.serialization JSON（SnakeCase 命名策略） |
 | 图片 | Coil 2.7.0 + `coil-svg`，与 API 共用带 Cookie 的 OkHttpClient |
-| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26、版本 `1.0.0`（versionCode 1） |
+| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26、版本 `1.0.0`（versionCode 1，由 `android/gradle.properties` 独立控制） |
 | 依赖注入 | 手动容器 `AppContainer`（Application 级单例），无代码生成依赖 |
 
 包名：`com.musicx.app`。
@@ -131,6 +131,15 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ### 发布构建与签名
 
+Android 版本独立于服务端 `VERSION`，在 `android/gradle.properties` 中维护：
+
+```properties
+musicx.versionName=1.0.0
+musicx.versionCode=1
+```
+
+每次对外发布需递增 `musicx.versionCode`（正整数），`musicx.versionName` 建议与发布标签 `android-vX.Y.Z` 保持一致。也可通过 Gradle 参数临时覆盖：`.\gradlew.bat :app:assembleRelease -Pmusicx.versionName=1.0.1 -Pmusicx.versionCode=2`。
+
 Release 构建启用 R8 代码压缩/混淆与资源压缩（`isMinifyEnabled = true`、`isShrinkResources = true`），`proguard-rules.pro` 保留 kotlinx.serialization 生成的 serializer 与 companion 对象；混淆映射输出在 `android/app/build/outputs/mapping/release/mapping.txt`，发布时请归档该文件用于崩溃堆栈还原。
 
 签名由四个环境变量控制（不要把 keystore 或口令写入仓库）：
@@ -160,7 +169,7 @@ D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\aapt2.exe dump badging app\build\
 
 ### 测试矩阵与 CI
 
-GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；`.github/workflows/docker-publish.yml` 在 `main` 分支提交和 `v*.*.*` 标签推送时构建并推送镜像。
+GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`android-v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；推送 `android-vX.Y.Z` 标签时还会校验标签版本与 `android/gradle.properties` 中的 `musicx.versionName` 一致。`.github/workflows/docker-publish.yml` 在 `main` 分支提交和服务端 `v*.*.*` 标签推送时构建并推送镜像，服务端与 Android 的发布标签互不触发。
 
 本地/CI 离线测试矩阵：
 

@@ -17,7 +17,11 @@ import (
 	"musicx/internal/store"
 )
 
-const Version = "0.1.0"
+// Version is the server/web release version (matches the repository VERSION
+// file). Release builds override it with:
+//
+//	-ldflags "-X musicx/internal/server.Version=<version>"
+var Version = "0.1.0"
 
 // Server wires HTTP handlers, media services and the progress buffer together.
 type Server struct {

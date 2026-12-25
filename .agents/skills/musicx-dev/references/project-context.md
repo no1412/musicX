@@ -61,6 +61,7 @@
   - `web/src/lib/{theme.ts,types.ts,api.ts,avatar.ts,queue.ts,format.ts}`
   - `web/src/index.css` 主题 token；`web/index.html` 预绘制主题迁移；`web/tailwind.config.js`
 - 文档：`README.md`、`docs/database.md`、`docs/screenshots/`（旧暖色截图已在 1514449 后替换为新深色主题截图；新增 UI 变更可重拍）。
+- 版本：服务端（Go 后端 + Web 共用）以根目录 `VERSION` 为准，发布标签 `vX.Y.Z`；Android 独立使用 `android/gradle.properties` 的 `musicx.versionName` / `musicx.versionCode`，发布标签 `android-vX.Y.Z`，两条发布线互不触发。
 
 ## 提交历史
 

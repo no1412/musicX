@@ -18,7 +18,7 @@ description: 通用 Android 客户端（Kotlin + Compose + Gradle）开发、测
 
 - 技术栈：Kotlin + Jetpack Compose + Media3/ExoPlayer + OkHttp + kotlinx.serialization。
 - 包名：`com.musicx.app`；`minSdk 26`，`compileSdk/targetSdk 36`；JDK 17。
-- 版本：`versionName = "1.0.0"`、`versionCode = 1`。
+- 版本：Android 独立版本线，由 `android/gradle.properties` 的 `musicx.versionName`（当前 `1.0.0`）与 `musicx.versionCode`（当前 `1`）控制；不使用服务端 `VERSION`，发布标签为 `android-vX.Y.Z`。
 - 本地 Android 依赖加载代理按环境配置，不要把代理、主机地址或凭据写入仓库。
 - 仓库分支约定：`dev` 用于 Web / Android 日常开发与提交；`main` 作为稳定/发布分支，只同步已完成变更；除非明确要求，不执行 `git push`。
 - 提交信息使用中文，提交后保持工作区干净。
@@ -153,7 +153,8 @@ adb shell am instrument -w -r `
 ## GitHub Actions 触发条件与配置
 
 - `on.push` 下 `branches` 与 `tags` 是“或”关系；同一事件中若同时写 `branches` 和 `paths`，分支推送需要两者都匹配（且关系）。
-- 标签推送不评估 `paths` 过滤，`v*.*.*` 标签通常会直接触发。
+- 标签推送不评估 `paths` 过滤，标签会直接触发。
+- 服务端与 Android 版本线分离：服务端发布标签 `vX.Y.Z`，Android 发布标签 `android-vX.Y.Z`，避免一个端的发布触发另一个端的工作流。
 - `pull_request.paths` 可按改动路径过滤 PR CI；`workflow_dispatch` 提供手动触发。
 - 节省 CI 时间：Android CI 使用 `paths` 只匹配 `android/**` 和该工作流文件；Docker/发布工作流若需要每次 `main` 提交发布最新镜像，则只写 `branches` + `tags` 不加 `paths`。
 - 推荐触发示例：
@@ -162,7 +163,7 @@ adb shell am instrument -w -r `
 on:
   push:
     branches: [main]
-    tags: ['v*.*.*']
+    tags: ['android-v*.*.*']
     paths:
       - 'android/**'
       - '.github/workflows/android-ci.yml'
@@ -173,7 +174,8 @@ on:
   workflow_dispatch:
 ```
 
-- Android CI 步骤模板：Checkout → JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
+- Android 发布标签推送时校验标签版本（去掉 `android-v` 前缀）与 `android/gradle.properties` 的 `musicx.versionName` 一致，避免客户端版本与标签不一致。
+- Android CI 步骤模板：Checkout → 校验发布标签版本 → JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
 - 修改工作流触发条件后同步更新项目文档中的 CI 说明，并检查 YAML 缩进与重复键。
 
 ## 收尾检查清单
