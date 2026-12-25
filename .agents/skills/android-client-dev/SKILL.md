@@ -70,6 +70,7 @@ cd android
   - Compose UI 测试使用 `createComposeRule()` + Robolectric `@GraphicsMode(NATIVE)`，不启动真机 Activity、不依赖网络/账号，适合 CI。
   - 测试依赖：`testImplementation(platform(libs.androidx.compose.bom))`、`testImplementation(libs.androidx.compose.ui.test.junit4)`。
   - `android { testOptions { unitTests.isIncludeAndroidResources = true; animationsDisabled = true } }`。
+  - Robolectric 的 `android-all-instrumented` 运行时 jar 不要依赖测试执行时联网下载：在 `libs.versions.toml` 固定 `robolectricAndroidAll` 版本（须与 `@Config(sdk = [...])` 及 Robolectric 版本匹配），用独立 Gradle configuration + `Sync` 任务复制到 `build/robolectric-deps`，并给所有 `Test` 任务设置 `robolectric.dependency.dir` 与 `robolectric.offline=true`；升级 Robolectric 或 SDK 时同步更新该版本。
 - 常见测试点：
   - 存储/偏好/会话 URL 归一化与拒绝非法输入（只允许 `http/https`，空值和带非 HTTP scheme 应返回失败）。
   - 播放队列快照序列化、按服务器+账号隔离、覆盖与精准清除。
@@ -111,6 +112,17 @@ adb shell am instrument -w -r `
   - 四个变量都未配置时允许生成未签名 Release（适合 CI 只验证构建）。
   - keystore 路径不存在时给出明确错误；路径支持相对 `android/` 或绝对路径。
 - 发布 keystore 需自行生成并备份，仓库不保存任何 keystore。
+
+### GitHub Actions 签名与 Release
+
+- Repository Secrets：
+  - `MUSICX_RELEASE_KEYSTORE_BASE64`：keystore 的 Base64
+  - `MUSICX_RELEASE_STORE_PASSWORD`
+  - `MUSICX_RELEASE_KEY_ALIAS`
+  - `MUSICX_RELEASE_KEY_PASSWORD`
+- 标签推送 `android-vX.Y.Z` 时：校验标签版本 → 检查四个 Secrets → 解码 keystore 到 `$RUNNER_TEMP` 并写入 `GITHUB_ENV` → 签名构建 → `apksigner` 校验 v2 签名 → `gh release create/upload` 上传 `musicx-android-X.Y.Z.apk`。
+- 非标签构建不注入签名 Secrets（产出未签名 Release 仅作验证）。
+- 工作流需 `permissions: contents: write` 才能创建/更新 GitHub Release。
 
 ### R8 压缩与资源压缩
 
@@ -162,7 +174,6 @@ adb shell am instrument -w -r `
 ```yaml
 on:
   push:
-    branches: [main]
     tags: ['android-v*.*.*']
     paths:
       - 'android/**'
@@ -175,7 +186,7 @@ on:
 ```
 
 - Android 发布标签推送时校验标签版本（去掉 `android-v` 前缀）与 `android/gradle.properties` 的 `musicx.versionName` 一致，避免客户端版本与标签不一致。
-- Android CI 步骤模板：Checkout → 校验发布标签版本 → JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
+- Android CI 步骤模板：Checkout → 校验发布标签版本 → 准备签名 Secrets（仅标签发布）→ JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 校验 Release APK 签名（仅标签发布）→ 上传 APK 产物 → 发布 GitHub Release（仅标签发布）。
 - 修改工作流触发条件后同步更新项目文档中的 CI 说明，并检查 YAML 缩进与重复键。
 
 ## 收尾检查清单

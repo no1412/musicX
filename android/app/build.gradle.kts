@@ -39,6 +39,18 @@ if (appVersionCode < 1) {
     throw GradleException("musicx.versionCode must be a positive integer")
 }
 
+// Robolectric otherwise downloads android-all-instrumented from Maven Central at test runtime,
+// which bypasses Gradle and flakes on CI. Resolve it with Gradle and let Robolectric read it locally.
+val robolectricRuntimeDeps by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val syncRobolectricRuntimeDeps by tasks.registering(Sync::class) {
+    from(robolectricRuntimeDeps)
+    into(robolectricDepsDir)
+}
+
 android {
     namespace = "com.musicx.app"
     compileSdk = 36
@@ -133,10 +145,17 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    robolectricRuntimeDeps(libs.robolectric.android.all.instrumented)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(syncRobolectricRuntimeDeps)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
 }
