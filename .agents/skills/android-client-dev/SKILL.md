@@ -18,7 +18,7 @@ description: 通用 Android 客户端（Kotlin + Compose + Gradle）开发、测
 
 - 技术栈：Kotlin + Jetpack Compose + Media3/ExoPlayer + OkHttp + kotlinx.serialization。
 - 包名：`com.musicx.app`；`minSdk 26`，`compileSdk/targetSdk 36`；JDK 17。
-- 版本：Android 独立版本线，由 `android/gradle.properties` 的 `musicx.versionName`（当前 `1.0.0`）与 `musicx.versionCode`（当前 `1`）控制；不使用服务端 `VERSION`，发布标签为 `android-vX.Y.Z`。
+- 版本：Android 独立版本线，由 `android/gradle.properties` 的 `musicx.versionName`（当前 `0.1.0`）与 `musicx.versionCode`（当前 `1`）控制；不使用服务端 `VERSION`，发布标签为 `android-vX.Y.Z`。
 - 本地 Android 依赖加载代理按环境配置，不要把代理、主机地址或凭据写入仓库。
 - 仓库分支约定：`dev` 用于 Web / Android 日常开发与提交；`main` 作为稳定/发布分支，只同步已完成变更；除非明确要求，不执行 `git push`。
 - 提交信息使用中文，提交后保持工作区干净。

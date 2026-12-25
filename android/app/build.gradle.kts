@@ -29,7 +29,7 @@ if (releaseSigningConfigured && !rootProject.file(releaseSigningValues[0]!!).exi
     )
 }
 
-val appVersionName = providers.gradleProperty("musicx.versionName").getOrElse("1.0.0").trim()
+val appVersionName = providers.gradleProperty("musicx.versionName").getOrElse("0.1.0").trim()
 if (appVersionName.isEmpty()) {
     throw GradleException("musicx.versionName must not be empty")
 }

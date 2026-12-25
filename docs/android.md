@@ -25,7 +25,7 @@
 | 播放 | AndroidX Media3 1.8.1（ExoPlayer + MediaSessionService + OkHttpDataSource） |
 | 网络 | OkHttp 4.12.0 + kotlinx.serialization JSON（SnakeCase 命名策略） |
 | 图片 | Coil 2.7.0 + `coil-svg`，与 API 共用带 Cookie 的 OkHttpClient |
-| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26、版本 `1.0.0`（versionCode 1，由 `android/gradle.properties` 独立控制） |
+| 构建 | AGP 8.13.2、Gradle 8.13、JDK 17、compileSdk/targetSdk 36、minSdk 26、版本 `0.1.0`（versionCode 1，由 `android/gradle.properties` 独立控制） |
 | 依赖注入 | 手动容器 `AppContainer`（Application 级单例），无代码生成依赖 |
 
 包名：`com.musicx.app`。
@@ -134,7 +134,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 Android 版本独立于服务端 `VERSION`，在 `android/gradle.properties` 中维护：
 
 ```properties
-musicx.versionName=1.0.0
+musicx.versionName=0.1.0
 musicx.versionCode=1
 ```
 
@@ -200,7 +200,7 @@ adb shell am instrument -w -e class com.musicx.app.HeadlessPlaybackTest `
   com.musicx.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-部分小米/红米机型（MIUI）需要先在开发者选项中开启「USB安装」与「USB调试（安全设置）」，否则设备端 UI 自动化测试的 instrumentation Activity 启动或输入注入会被系统拦截（表现为 `Process crashed` / 点击无效）；此时可先运行不依赖 Activity 启动与手势注入的 `Headless*` 测试，并在开启该安全设置后重新执行完整 UI 测试。实测设备（Xiaomi 11 / Android 12 / MIUI 13）上三个 `Headless*` 测试通过；Debug 与签名 Release 包均可安装启动，Release 包正确显示登录页与版本 `1.0.0`。
+部分小米/红米机型（MIUI）需要先在开发者选项中开启「USB安装」与「USB调试（安全设置）」，否则设备端 UI 自动化测试的 instrumentation Activity 启动或输入注入会被系统拦截（表现为 `Process crashed` / 点击无效）；此时可先运行不依赖 Activity 启动与手势注入的 `Headless*` 测试，并在开启该安全设置后重新执行完整 UI 测试。实测设备（Xiaomi 11 / Android 12 / MIUI 13）上三个 `Headless*` 测试通过；Debug 与签名 Release 包均可安装启动，Release 包正确显示登录页与版本号。
 
 ## 已知限制
 

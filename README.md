@@ -141,7 +141,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 - 支持登录、首页、歌曲/专辑/歌手浏览、搜索、收藏、歌单管理（含封面与排序）、历史/排行、后台播放与锁屏控制、断点续播、转码播放与逻辑进度拖动。
 - 不包含管理员后台与离线下载；详细功能、架构、构建命令、发布签名和已知限制见 [docs/android.md](docs/android.md)。
-- 当前版本 `1.0.0`（由 `android/gradle.properties` 的 `musicx.versionName` / `musicx.versionCode` 控制，独立于服务端版本）；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
+- 当前版本 `0.1.0`（由 `android/gradle.properties` 的 `musicx.versionName` / `musicx.versionCode` 控制，独立于服务端版本）；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
 - 测试与发布：`:app:testDebugUnitTest`（含离线 Compose UI 测试）、`:app:lintDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`（通过 `MUSICX_RELEASE_*` 环境变量提供发布签名，启用 R8 压缩与资源压缩）；GitHub Actions 工作流 `.github/workflows/android-ci.yml` 会自动执行上述测试与构建。
 
 ## 版本与发布标签
