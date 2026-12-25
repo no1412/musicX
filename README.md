@@ -83,7 +83,7 @@
 
 - **架构**：`linux/amd64`、`linux/arm64`（x86 服务器与 arm64 NAS / 树莓派均可直接拉取）。
 - **自包含**：镜像内已包含 Go 二进制、前端静态文件与 FFmpeg（`ffmpeg` / `ffprobe`），无需额外安装依赖。
-- **运行用户**：非 root 的 `musicx`（UID/GID `100:101`），可用 `MUSICX_UID` / `MUSICX_GID` 覆盖为音乐目录的属主。
+- **运行用户**：镜像内为非 root 的 `musicx`（UID/GID `100:101`）；`docker-compose.yml` 默认以 `1000:1001` 运行，可用 `MUSICX_UID` / `MUSICX_GID` 覆盖为数据/音乐目录的属主。
 - **端口与挂载**：服务监听容器内 `8080`；`/media` 为音乐目录（只读挂载），`/data` 存放 `music.db`、封面缓存、转码缓存与备份，需要持久化。
 - **健康检查**：内置 `HEALTHCHECK`，轮询 `GET /api/v1/health`。
 - 镜像由 GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）在推送 `vX.Y.Z` 标签时自动构建并推送到 Docker Hub。
@@ -126,7 +126,7 @@ docker compose up -d
 
 4. 默认会将 `/media` 注册为「默认音乐库」，`MUSICX_AUTO_SCAN=true` 时启动后自动扫描一次。也可以在「设置 → 媒体库与扫描」中新建多个音乐库、单独触发扫描、查看扫描错误。
 
-> 容器默认以镜像内的非 root 用户 `musicx`（UID/GID `100:101`）运行。若宿主机音乐目录仅对某个用户可读（例如 NAS 上的 `admin`，UID/GID `1000:1001`），可在 `.env` 中设置 `MUSICX_UID=1000` 与 `MUSICX_GID=1001`，并创建属于该用户的 `data` 目录（`mkdir -p data`）。媒体目录以只读方式挂载（`:ro`），MusicX 不会修改你的音乐文件。
+> `docker-compose.yml` 默认以非 root 用户 `1000:1001` 运行（镜像内的 `musicx` 用户为 `100:101`，可用 `.env` 的 `MUSICX_UID` / `MUSICX_GID` 覆盖）。宿主机上的 `data` 目录**必须对该 UID/GID 可写**：bind mount 首次创建的空目录属于 `root:root`，直接启动会因 `music.db` 无法创建而反复报 `open sqlite: unable to open database file (14)`。启动前执行 `mkdir -p data && sudo chown -R 1000:1001 data`（换成你的实际 UID/GID，可用 `id -u` / `id -g` 查询）；若目录在 NFS 等 root_squash 存储上，改用命名卷挂载 `/data` 更稳妥。媒体目录以只读方式挂载（`:ro`），MusicX 不会修改你的音乐文件。
 
 > 构建镜像时如需国内镜像加速，可在 `.env` 中设置 `GOPROXY=https://goproxy.cn,direct` 和 `NPM_REGISTRY=https://registry.npmmirror.com/`（compose 会作为 build args 传入 Dockerfile）。
 
@@ -144,7 +144,7 @@ docker run -d --name musicx -p 8008:8080 \
   malcolmli/musicx:latest
 ```
 
-音乐目录只对特定用户可读时，加上 `--user 1000:1001`（UID/GID 换成该目录属主）。如需本地构建，替换为 `docker build -t malcolmli/musicx:latest .` 再执行同样的 `docker run`。
+音乐目录只对特定用户可读时，加上 `--user 1000:1001`（UID/GID 换成该目录属主）；不加 `--user` 时以镜像内的 `musicx`（`100:101`）运行，需保证 `/data` 对应目录对该 UID/GID 可写，否则会出现 `open sqlite: unable to open database file (14)`。如需本地构建，替换为 `docker build -t malcolmli/musicx:latest .` 再执行同样的 `docker run`。
 
 ## 本地开发与运行
 
