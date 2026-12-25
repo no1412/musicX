@@ -1,5 +1,6 @@
 package com.musicx.app.ui.screens
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -89,6 +90,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -119,8 +122,11 @@ import com.musicx.app.ui.components.SimpleSeekBar
 import com.musicx.app.ui.components.TrackInfoDialog
 import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
+import androidx.palette.graphics.Palette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +164,31 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
     }
 
+    var backgroundSeed by remember(trackId) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(trackId) {
+        backgroundSeed = null
+        val id = trackId ?: return@LaunchedEffect
+        val track = container.playback.state.value.current ?: return@LaunchedEffect
+        if (!track.hasCover) return@LaunchedEffect
+        val bytes = withContext(Dispatchers.IO) {
+            container.api.coverBytes(trackCoverPath(id, 160))
+        } ?: return@LaunchedEffect
+        val rgb = withContext(Dispatchers.Default) {
+            runCatching {
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                val palette = Palette.from(bitmap).clearFilters().maximumColorCount(16).generate()
+                val color = palette.dominantSwatch?.rgb
+                    ?: palette.vibrantSwatch?.rgb
+                    ?: palette.mutedSwatch?.rgb
+                bitmap.recycle()
+                color
+            }.getOrNull()
+        }
+        if (container.playback.state.value.current?.id == id && rgb != null) {
+            backgroundSeed = Color(rgb)
+        }
+    }
+
     LaunchedEffect(showQueue, state.index, state.queue.size) {
         if (showQueue && state.queue.isNotEmpty()) {
             val target = (state.index - 2).coerceAtLeast(0).coerceAtMost(state.queue.lastIndex)
@@ -165,29 +196,12 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
     }
 
-    val pageColors = MaterialTheme.colorScheme.copy(
-        primary = Color(0xFF60A5FA),
-        onPrimary = Color(0xFF0B1220),
-        background = Color.Black,
-        onBackground = Color(0xFFF4F4F5),
-        surface = Color(0xFF141416),
-        onSurface = Color(0xFFF4F4F5),
-        surfaceVariant = Color(0xFF27272A),
-        onSurfaceVariant = Color(0xFFA1A1AA),
-        outline = Color(0xFF3F3F46),
-        error = Color(0xFFF87171),
-    )
-
     if (current == null) {
-        MaterialTheme(colorScheme = pageColors) {
-            Column(Modifier.fillMaxSize().background(Color.Black)) {
-                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-                    Text("正在播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-                EmptyBox("当前没有正在播放的歌曲")
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+            Text("正在播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
+        EmptyBox("当前没有正在播放的歌曲")
         return
     }
 
@@ -199,6 +213,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val drawerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
     val swipeThreshold = with(density) { 88.dp.toPx() }
     val drawerElevationPx = with(density) { 16.dp.toPx() }
+    val background = MaterialTheme.colorScheme.background
     // Live drag value read only in graphicsLayer (no recomposition while dragging).
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val dragJob = remember { mutableStateOf<Job?>(null) }
@@ -208,12 +223,16 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         dragOffset = 0f
     }
 
-    MaterialTheme(colorScheme = pageColors) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(1f),
     ) {
+        val isDark = background.luminance() < 0.5f
+        val seed = backgroundSeed ?: MaterialTheme.colorScheme.surfaceVariant
+        val topTint = lerp(background, seed, if (isDark) 0.42f else 0.58f)
+        val midTint = lerp(background, seed, if (isDark) 0.28f else 0.36f)
+        val softTint = lerp(background, seed, 0.10f)
         val playerSize = minOf(maxWidth - 24.dp, maxHeight * 0.50f).coerceAtLeast(200.dp)
 
         Box(
@@ -227,7 +246,11 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     shape = drawerShape
                     clip = true
                 }
-                .background(Color.Black)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(topTint, midTint, softTint, background),
+                    ),
+                )
                 .pointerInput(trackId, showLyrics) {
                     if (showLyrics) return@pointerInput
                     awaitEachGesture {
@@ -598,7 +621,6 @@ fun NowPlayingScreen(onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmClearQueue = false }) { Text("取消") } },
         )
-    }
     }
 }
 
