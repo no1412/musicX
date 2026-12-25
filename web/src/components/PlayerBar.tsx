@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Heart,
   ListMusic,
+  ListPlus,
   Loader2,
   Maximize2,
   Pause,
@@ -35,6 +36,7 @@ export function PlayerBar() {
   const queueOpen = useUI((s) => s.queueOpen)
   const setQueueOpen = useUI((s) => s.setQueueOpen)
   const setImmersiveOpen = useUI((s) => s.setImmersiveOpen)
+  const openPicker = useUI((s) => s.openPicker)
 
   const current = usePlayer((s) => s.current)
   const playing = usePlayer((s) => s.playing)
@@ -127,6 +129,15 @@ export function PlayerBar() {
             title={current.is_favorite ? '取消收藏' : '收藏'}
           >
             <Heart size={16} className={current.is_favorite ? 'fill-amber-400 text-amber-400' : ''} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn hidden h-8 w-8 flex-none sm:inline-flex"
+            onClick={() => openPicker(current)}
+            aria-label="添加到歌单"
+            title="添加到歌单"
+          >
+            <ListPlus size={16} />
           </button>
         </div>
 

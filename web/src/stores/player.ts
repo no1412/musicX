@@ -3,6 +3,7 @@ import type { Paged, RandomTracksResponse, Track } from '../lib/types'
 import { api, get as fetchJSON, qs } from '../lib/api'
 import { advanceIndex, previousIndex, resumePositionSec, shuffled, shuffleAround, type RepeatMode } from '../lib/queue'
 import { buildStreamUrl, buildTranscodeUrl, canPlayNative, type SourceMode } from '../lib/player-source'
+import { useUI } from './ui'
 
 /** Describes the remaining pages of a filtered/sorted track list for lazy queue loading. */
 export interface QueueListSource {
@@ -908,6 +909,19 @@ function loadLazyBatch(): Promise<number> {
   return request
 }
 
+/**
+ * 播放到已加载队列的最后一首、但懒加载队列还有未拉取的歌曲时，先补拉一页，
+ * 让手动「下一首」与自动续播都能继续往下走。
+ */
+async function ensureQueueTail() {
+  if (!lazyRandom && !lazyList) return
+  const state = lazyRandom ?? lazyList
+  if (!state || state.exhausted) return
+  const s = usePlayer.getState()
+  if (s.index < 0 || s.index < s.queue.length - 1) return
+  await loadLazyBatch()
+}
+
 async function advanceQueue(auto: boolean) {
   if (advanceBusy) return
   advanceBusy = true
@@ -920,10 +934,12 @@ async function advanceQueue(auto: boolean) {
       loadTrack(s.queue[s.index], { startAt: 0, autoplay: true })
       return
     }
+    await ensureQueueTail()
     const cur = usePlayer.getState()
     const ni = advanceIndex(cur.queue.length, cur.index, cur.repeat, auto)
     if (ni === null) {
       if (auto) usePlayer.setState({ playing: false, loading: false, currentTime: cur.duration })
+      else useUI.getState().toast('已经是队列里的最后一首了')
       return
     }
     if (ni === cur.index) {
