@@ -173,7 +173,7 @@ on:
   workflow_dispatch:
 ```
 
-- Android CI 步骤模板：Checkout → JDK 17（temurin）→ `android-actions/setup-android@v3` → `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
+- Android CI 步骤模板：Checkout → JDK 17（temurin）→ `android-actions/setup-android@v4`（`packages: 'platform-tools'`，不要安装已下线的 `tools` 包）→ `sdkmanager --licenses` 并安装 `platforms;android-36`、`build-tools;36.0.0` → `gradle/actions/setup-gradle@v4` → Gradle 测试/Lint/构建 → 上传 APK 产物。
 - 修改工作流触发条件后同步更新项目文档中的 CI 说明，并检查 YAML 缩进与重复键。
 
 ## 收尾检查清单
