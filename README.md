@@ -1,4 +1,4 @@
-# MusicX
+# <img src="web/public/favicon.svg" width="36" height="36" alt="MusicX 图标"> MusicX
 
 自托管音乐管理服务：Go 后端只读扫描本地音乐目录，React Web 客户端在线播放，支持多用户隔离、歌单、收藏、播放历史与断点续播。单容器部署（Go 二进制 + FFmpeg + 前端静态文件），数据库优先使用 SQLite。
 
