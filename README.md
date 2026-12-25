@@ -322,3 +322,11 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 - 旧版浏览器对 FLAC/OGG/M4A 的原生支持不一致时，前端会按 `canPlayType` 判断并自动回退到转码流。
 - 转码与封面抽取需要 FFmpeg；Docker 镜像已内置，本地运行时需自行安装并确保 `ffmpeg` / `ffprobe` 可用。
 - 封面缓存与数据库按单实例设计：同一 `MUSICX_DATA_DIR` 请只运行一个 MusicX 进程。
+
+## 许可证
+
+MusicX 以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）发布。
+
+你可以在 AGPL-3.0 条款下自由使用、修改与分发本项目；但若把修改后的版本作为网络服务提供给他人使用，必须以同一许可证公开你修改后的完整源码。
+
+镜像内置的 FFmpeg / ffprobe 由 Alpine 软件源提供，遵循其自身的许可条款，不属于本项目许可证的覆盖范围。
