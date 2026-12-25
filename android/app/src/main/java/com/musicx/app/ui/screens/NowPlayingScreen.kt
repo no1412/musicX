@@ -240,9 +240,11 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .graphicsLayer {
                     translationY = dragOffset
-                    shadowElevation = if (dragOffset > 0f) drawerElevationPx else 0f
+                    // Keep clip/shape/shadow static while dragging; toggling them near
+                    // offset 0 can invalidate the content layer and leave only its shadow.
+                    shadowElevation = drawerElevationPx
                     shape = drawerShape
-                    clip = dragOffset > 0f
+                    clip = true
                 }
                 .background(
                     Brush.verticalGradient(
