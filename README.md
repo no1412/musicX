@@ -70,6 +70,35 @@
 └── README.md
 ```
 
+## Docker 镜像
+
+官方镜像发布在 Docker Hub：[malcolmli/musicx](https://hub.docker.com/r/malcolmli/musicx)。
+
+| 标签 | 说明 |
+| --- | --- |
+| `latest` | 最新发布版本，与同一次标签构建的 `vX.Y.Z` 指向同一镜像 |
+| `vX.Y.Z` | 推送 `vX.Y.Z` 标签时构建的版本镜像，与服务端 `VERSION` 一致 |
+
+生产环境建议固定到 `vX.Y.Z` 标签，升级时显式修改版本号，便于回滚。
+
+- **架构**：`linux/amd64`、`linux/arm64`（x86 服务器与 arm64 NAS / 树莓派均可直接拉取）。
+- **自包含**：镜像内已包含 Go 二进制、前端静态文件与 FFmpeg（`ffmpeg` / `ffprobe`），无需额外安装依赖。
+- **运行用户**：非 root 的 `musicx`（UID/GID `100:101`），可用 `MUSICX_UID` / `MUSICX_GID` 覆盖为音乐目录的属主。
+- **端口与挂载**：服务监听容器内 `8080`；`/media` 为音乐目录（只读挂载），`/data` 存放 `music.db`、封面缓存、转码缓存与备份，需要持久化。
+- **健康检查**：内置 `HEALTHCHECK`，轮询 `GET /api/v1/health`。
+- 镜像由 GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）在推送 `vX.Y.Z` 标签时自动构建并推送到 Docker Hub。
+
+```bash
+docker pull malcolmli/musicx:latest
+```
+
+升级到新版本前建议先在「设置 → 数据备份」创建一次备份，然后：
+
+```bash
+docker compose pull        # 或 docker pull malcolmli/musicx:latest
+docker compose up -d
+```
+
 ## 快速开始（Docker Compose）
 
 1. 准备目录：
@@ -79,11 +108,17 @@
    # 编辑 .env：把 MUSICX_MEDIA_PATH 指向你的音乐目录，例如 /mnt/music
    ```
 
-2. 构建并启动：
+2. 启动（二选一）：
 
    ```bash
+   # 方式一：直接使用 Docker Hub 上的已发布镜像
+   docker compose pull && docker compose up -d
+
+   # 方式二：本地从源码构建镜像
    docker compose up -d --build
    ```
+
+   > `docker-compose.yml` 的 `image` 默认指向 `malcolmli/musicx:latest`，可用环境变量 `MUSICX_IMAGE` 覆盖；带 `build` 段时 `docker compose up -d --build` 会用本地构建结果覆盖同名镜像。
 
 3. 打开 `http://<主机>:8008`（默认端口映射为 `8008:8080`，可在 `.env` 中通过 `MUSICX_PORT` 修改）：
    - 如果设置了 `MUSICX_ADMIN_PASSWORD`（至少 8 位），首次启动会自动创建管理员 `MUSICX_ADMIN_USER`（默认 `admin`），直接登录即可。
@@ -97,13 +132,19 @@
 
 ### 不使用 Compose
 
+直接运行 Docker Hub 上的已发布镜像（也可把 `malcolmli/musicx:latest` 换成 `vX.Y.Z` 固定版本）：
+
 ```bash
-docker build -t musicx:latest .
-docker run -d --name musicx -p 8080:8080 \
+docker run -d --name musicx -p 8008:8080 \
   -v /path/to/music:/media:ro \
   -v /path/to/data:/data \
-  musicx:latest
+  -e TZ=Asia/Shanghai \
+  -e MUSICX_ADMIN_PASSWORD=change-me-please \
+  --restart unless-stopped \
+  malcolmli/musicx:latest
 ```
+
+音乐目录只对特定用户可读时，加上 `--user 1000:1001`（UID/GID 换成该目录属主）。如需本地构建，替换为 `docker build -t malcolmli/musicx:latest .` 再执行同样的 `docker run`。
 
 ## 本地开发与运行
 
@@ -148,7 +189,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 服务端与 Android 客户端使用独立的版本线，互不影响：
 
-- **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送同名 Docker 镜像，同时通过 `-ldflags` 注入 `server.Version`；`main` 分支提交构建 `latest` 镜像并使用 `VERSION` 值。
+- **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送 Docker Hub 镜像 `malcolmli/musicx`（同时打上 `vX.Y.Z` 与 `latest` 标签），并通过 `-ldflags` 注入 `server.Version`。
 - **Android 客户端**：独立使用 `android/gradle.properties` 中的 `musicx.versionName` 与 `musicx.versionCode`。推送 `android-vX.Y.Z` 标签触发 Android CI 发布构建，工作流会校验标签与 `musicx.versionName` 一致；配置发布签名 Secrets 后会自动签名、校验并发布 GitHub Release APK（详见 `docs/android.md`）；每次对外发布需手动递增 `musicx.versionCode`。
 - 发布标签前缀不同，服务端标签 `vX.Y.Z` 不会触发 Android 发布构建，`android-vX.Y.Z` 也不会触发 Docker 镜像发布。
 
