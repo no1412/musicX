@@ -59,8 +59,11 @@
 │       └── store/           # SQLite 访问层与迁移
 ├── web/                     # React 前端（Vite）
 │   └── src/{components,hooks,lib,pages,stores}
+├── android/                 # 原生 Android 客户端（Kotlin + Compose + Media3）
+├── docs/android.md          # Android 客户端说明、构建、发布与测试
 ├── docs/database.md         # 数据库表与字段说明（数据字典）
 ├── docs/screenshots/        # README 界面截图
+├── .github/workflows/       # Docker 发布与 Android CI 工作流
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -131,6 +134,15 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 ```
 
 `MUSICX_API_TARGET` 可覆盖开发代理目标地址。
+
+## Android 客户端
+
+仓库内 `android/` 目录提供原生 Android 客户端（包名 `com.musicx.app`，最低 Android 8.0 / API 26，编译目标 API 36），直接复用本文档描述的 `/api/v1`，无需修改服务端。
+
+- 支持登录、首页、歌曲/专辑/歌手浏览、搜索、收藏、歌单管理（含封面与排序）、历史/排行、后台播放与锁屏控制、断点续播、转码播放与逻辑进度拖动。
+- 不包含管理员后台与离线下载；详细功能、架构、构建命令、发布签名和已知限制见 [docs/android.md](docs/android.md)。
+- 当前版本 `1.0.0`；快速构建：`cd android && .\gradlew.bat :app:assembleDebug`（需要 JDK 17、Android SDK Platform 36；首次下载依赖可参考文档配置代理）。
+- 测试与发布：`:app:testDebugUnitTest`（含离线 Compose UI 测试）、`:app:lintDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`（通过 `MUSICX_RELEASE_*` 环境变量提供发布签名，启用 R8 压缩与资源压缩）；GitHub Actions 工作流 `.github/workflows/android-ci.yml` 会自动执行上述测试与构建。
 
 ## 环境变量
 
@@ -216,7 +228,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 
 - 未设置 `MUSICX_TEST_FFMPEG` / `MUSICX_TEST_FFPROBE` 时会尝试在 `PATH` 中查找；找不到时依赖 FFmpeg 的集成测试会自动跳过。
 - 集成测试位于 `backend/internal/server/`：`auth_test.go`（初始化/登录/CSRF/限流/会话失效/最后管理员/开放注册）、`scan_test.go`（增量扫描、缺失恢复、错误记录）、`e2e_test.go`（目录/搜索/歌词、Range 流、转码、用户隔离与授权、收藏/历史/进度、歌单、备份、后台管理）。
-- 项目内置 OpenCode 技能 `.opencode/skills/musicx-dev/`，整理了项目核心上下文与线上部署、数据库检查、临时管理员会话、Chrome CDP 截图/UI 回归等脚本。本地凭据与运行时文件放在同目录 `local.env` 和 `runtime/`（已由 `.gitignore` 忽略，模板见 `local.env.example`，切勿提交真实凭据）。
+- 项目内置通用 Agent 技能 `.agents/skills/`（`musicx-dev` 与 `android-client-dev`，OpenCode 等 agent 可自动发现）。其中 `musicx-dev` 整理了项目核心上下文与线上部署、数据库检查、临时管理员会话、Chrome CDP 截图/UI 回归等脚本；本地凭据与运行时文件放在该技能目录的 `local.env` 和 `runtime/`（已由 `.gitignore` 忽略，模板见 `local.env.example`，切勿提交真实凭据）。
 
 ## API 概览
 
@@ -256,7 +268,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 
 ## V1 范围与已知限制
 
-- 不包含：有声书、MV、原生移动端、DLNA、P2P、外部刮削、无缝播放/淡入淡出/均衡器、音源下载。
+- 不包含：有声书、MV、DLNA、P2P、外部刮削、无缝播放/淡入淡出/均衡器、音源下载（原生 Android 客户端见上文，不含管理后台与离线下载）。
 - 转码定位通过 `start` 秒偏移实现，前端拖动进度条后会以新偏移重新发起转码流请求；转码流本身不支持字节范围请求，也不走 HTTP 缓存。
 - 旧版浏览器对 FLAC/OGG/M4A 的原生支持不一致时，前端会按 `canPlayType` 判断并自动回退到转码流。
 - 转码与封面抽取需要 FFmpeg；Docker 镜像已内置，本地运行时需自行安装并确保 `ffmpeg` / `ffprobe` 可用。
