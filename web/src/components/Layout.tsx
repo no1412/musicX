@@ -31,6 +31,7 @@ import { QueuePanel } from './QueuePanel'
 import { PlaylistPicker } from './PlaylistPicker'
 import { ImmersivePlayer } from './ImmersivePlayer'
 import { UserAvatar } from './UserAvatar'
+import { BrandMark } from './BrandMark'
 import { Toasts } from './ui'
 
 interface NavItemDef {
@@ -80,9 +81,7 @@ function SidebarContent({ user, onLogout, loggingOut }: { user: User; onLogout: 
   return (
     <div className="flex h-full flex-col">
       <Link to="/" className="flex items-center gap-3 px-5 pb-5 pt-6" onClick={() => setSidebarOpen(false)}>
-        <div className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 shadow-glow">
-          <Music2 size={19} className="text-on-accent" strokeWidth={2.6} />
-        </div>
+        <BrandMark size={40} className="h-10 w-10 flex-none rounded-xl shadow-glow" />
         <div>
           <div className="text-base font-extrabold tracking-tight text-cream">MusicX</div>
           <div className="text-[11px] text-mute">自托管音乐库</div>

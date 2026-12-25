@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Eye, EyeOff, Music2 } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { errorMessage, post } from '../lib/api'
 import { useAuthStatus, useMe } from '../hooks/useAuth'
 import { FullScreenLoader, Spinner } from '../components/ui'
+import { BrandMark } from '../components/BrandMark'
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   return (
@@ -20,9 +21,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
 function Brand() {
   return (
     <div className="mb-7 flex flex-col items-center text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 shadow-glow">
-        <Music2 size={26} className="text-on-accent" strokeWidth={2.6} />
-      </div>
+      <BrandMark size={56} className="mb-4 h-14 w-14 rounded-2xl shadow-glow" />
       <h1 className="text-2xl font-extrabold tracking-tight text-cream">MusicX</h1>
       <p className="mt-1.5 text-sm text-mute">自托管音乐库 · 随时随地听你的歌</p>
     </div>
