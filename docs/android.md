@@ -160,7 +160,7 @@ D:\soft\soft_64\Android\Sdk\build-tools\36.0.0\aapt2.exe dump badging app\build\
 
 ### 测试矩阵与 CI
 
-GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `android/**` 变更时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物。
+GitHub Actions 工作流 `.github/workflows/android-ci.yml` 在 `main` 分支提交（改动包含 `android/**` 或该工作流文件）、`v*.*.*` 标签推送、相关路径的 Pull Request 及手动触发时运行（JDK 17 + Android SDK Platform 36 / Build-Tools 36.0.0），执行 `:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug`、`:app:assembleDebugAndroidTest`、`:app:assembleRelease`，并上传 APK 产物；`.github/workflows/docker-publish.yml` 在 `main` 分支提交和 `v*.*.*` 标签推送时构建并推送镜像。
 
 本地/CI 离线测试矩阵：
 
