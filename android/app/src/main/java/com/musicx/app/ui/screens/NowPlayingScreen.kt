@@ -3,6 +3,7 @@ package com.musicx.app.ui.screens
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -72,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,8 +124,8 @@ import com.musicx.app.ui.components.trackCoverPath
 import com.musicx.app.ui.formatDuration
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -211,35 +213,36 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     val drawerShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
     val swipeThreshold = with(density) { 88.dp.toPx() }
     val drawerElevationPx = with(density) { 16.dp.toPx() }
-    val dragAnim = remember { Animatable(0f) }
     val background = MaterialTheme.colorScheme.background
+    // Live drag value read only in graphicsLayer (no recomposition while dragging).
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val dragJob = remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(trackId) {
-        dragAnim.animateTo(0f, tween(0))
+        dragJob.value?.cancel()
+        dragOffset = 0f
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(background)
-            .zIndex(1f), // Keep NowPlaying above the underlying page
+            .zIndex(1f),
     ) {
         val isDark = background.luminance() < 0.5f
         val seed = backgroundSeed ?: MaterialTheme.colorScheme.surfaceVariant
         val topTint = lerp(background, seed, if (isDark) 0.42f else 0.58f)
         val midTint = lerp(background, seed, if (isDark) 0.28f else 0.36f)
         val softTint = lerp(background, seed, 0.10f)
-        
         val playerSize = minOf(maxWidth - 24.dp, maxHeight * 0.50f).coerceAtLeast(200.dp)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .offset(y = dragAnim.value.dp)
                 .graphicsLayer {
-                    shadowElevation = if (dragAnim.value > 0f) drawerElevationPx else 0f
+                    translationY = dragOffset
+                    shadowElevation = if (dragOffset > 0f) drawerElevationPx else 0f
                     shape = drawerShape
-                    clip = dragAnim.value > 0f
+                    clip = dragOffset > 0f
                 }
                 .background(
                     Brush.verticalGradient(
@@ -250,6 +253,9 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     if (showLyrics) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        dragJob.value?.cancel()
+                        val startOffset = dragOffset
+                        val screenHeight = size.height.toFloat()
                         var totalY = 0f
                         var moved = false
                         while (true) {
@@ -262,19 +268,26 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                                 if (!moved && totalY > viewConfiguration.touchSlop) moved = true
                                 if (moved) {
                                     change.consume()
-                                    dragAnim.run {
-                                        runBlocking {
-                                            snapTo(totalY.coerceAtLeast(0f))
-                                        }
-                                    }
+                                    dragOffset = (startOffset + totalY).coerceAtLeast(0f)
                                 }
                             }
                         }
-                        if (moved) {
-                            val shouldDismiss = dragAnim.value > swipeThreshold
-                            scope.launch {
-                                dragAnim.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
-                                if (shouldDismiss) onBack()
+                        if (dragOffset > 0f) {
+                            val dismiss = moved && dragOffset > swipeThreshold
+                            val target = if (dismiss) screenHeight else 0f
+                            dragJob.value = scope.launch {
+                                val anim = Animatable(dragOffset)
+                                anim.animateTo(
+                                    targetValue = target,
+                                    animationSpec = if (dismiss) {
+                                        tween(160, easing = FastOutLinearInEasing)
+                                    } else {
+                                        tween(240, easing = FastOutSlowInEasing)
+                                    },
+                                ) {
+                                    dragOffset = value
+                                }
+                                if (dismiss) onBack()
                             }
                         }
                     }
