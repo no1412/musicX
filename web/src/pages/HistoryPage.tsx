@@ -62,7 +62,7 @@ export function HistoryPage() {
             <History size={26} className="text-amber-400" />
             最近播放
           </h1>
-          <p className="mt-1 text-sm text-mute">共 {total} 条播放记录（最多显示最近 100 条）· 仅当前账号可见</p>
+          <p className="mt-1 text-sm text-mute">共 {total} 首最近播放的歌曲（最多显示最近 100 首）· 仅当前账号可见</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/rankings" className="btn-secondary">

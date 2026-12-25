@@ -7,7 +7,7 @@ services:
         MUSICX_VERSION: "${MUSICX_VERSION:-}"
         GOPROXY: "${GOPROXY:-https://proxy.golang.org,direct}"
         NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmjs.org/}"
-    image: musicx:latest
+    image: "${MUSICX_IMAGE:-malcolmli/musicx:latest}"
     container_name: musicx
     restart: unless-stopped
     # Container user. Defaults to the image's non-root "musicx" user (100:101).

@@ -1,104 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- MusicX 图标前景：音叉（薄荷绿底 + 白色音叉），内容控制在 72dp 安全区内 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Music note (favicon coordinates shifted by +22) -->
     <group
-        android:pivotX="40.5"
-        android:pivotY="66"
-        android:rotation="-22">
-        <path android:pathData="M33,66 A7.5,5.4 0 1,1 48,66 A7.5,5.4 0 1,1 33,66 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:startX="33"
-                    android:startY="60.6"
-                    android:endX="48"
-                    android:endY="71.4"
-                    android:type="linear">
-                    <item android:color="#FBBF24" android:offset="0" />
-                    <item android:color="#F97316" android:offset="0.55" />
-                    <item android:color="#EA580C" android:offset="1" />
-                </gradient>
-            </aapt:attr>
-        </path>
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-8">
+        <!-- 左右声波 -->
+        <path
+            android:pathData="M32.55,36.84 A21.45 21.45 0 0 0 32.55,68.3"
+            android:strokeColor="#80FFFFFF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M75.45,36.84 A21.45 21.45 0 0 1 75.45,68.3"
+            android:strokeColor="#80FFFFFF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <!-- 音叉：双叉臂 + 底部 U 形连接 -->
+        <path
+            android:pathData="M42.56,25.4 V56.86 A11.44 11.44 0 0 0 65.44,56.86 V25.4"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="8.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000" />
+        <!-- 音叉手柄 -->
+        <path
+            android:pathData="M54,68.3 V82.6"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="8.6"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
     </group>
-    <path
-        android:pathData="M46.7,64.5 V38.8"
-        android:strokeWidth="4.4"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="44.5"
-                android:startY="38.8"
-                android:endX="56"
-                android:endY="70"
-                android:type="linear">
-                <item android:color="#FBBF24" android:offset="0" />
-                <item android:color="#F97316" android:offset="0.55" />
-                <item android:color="#EA580C" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M46.7,38.8 c4.8,1.2 7.6,4.4 7.8,9.2"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="46.7"
-                android:startY="38.8"
-                android:endX="56"
-                android:endY="54"
-                android:type="linear">
-                <item android:color="#FBBF24" android:offset="0" />
-                <item android:color="#F97316" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M46.9,40.8 c3.9,1.1 6.3,3.6 6.8,7.1"
-        android:strokeWidth="1.1"
-        android:strokeAlpha="0.45"
-        android:strokeColor="#FFF7ED"
-        android:strokeLineCap="round" />
-
-    <!-- Red X mark -->
-    <path
-        android:pathData="M60.2,48.5 L74,64.5"
-        android:strokeWidth="5"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="60"
-                android:startY="48"
-                android:endX="75"
-                android:endY="66"
-                android:type="linear">
-                <item android:color="#FB7185" android:offset="0" />
-                <item android:color="#E11D48" android:offset="0.5" />
-                <item android:color="#BE123C" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M74,48.5 L60.2,64.5"
-        android:strokeWidth="5"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="75"
-                android:startY="48"
-                android:endX="60"
-                android:endY="66"
-                android:type="linear">
-                <item android:color="#FB7185" android:offset="0" />
-                <item android:color="#E11D48" android:offset="0.5" />
-                <item android:color="#BE123C" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
 </vector>

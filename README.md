@@ -1,4 +1,4 @@
-# MusicX
+# <img src="web/public/favicon.svg" width="36" height="36" alt="MusicX 图标"> MusicX
 
 自托管音乐管理服务：Go 后端只读扫描本地音乐目录，React Web 客户端在线播放，支持多用户隔离、歌单、收藏、播放历史与断点续播。单容器部署（Go 二进制 + FFmpeg + 前端静态文件），数据库优先使用 SQLite。
 
@@ -11,7 +11,7 @@
   - 前端在原生播放失败时自动降级为转码播放一次。
   - 完成的转码结果会缓存到 `<DataDir>/transcode-cache/`，再次播放同一首歌直接命中缓存并支持 Range/206；缓存上限与自动清理周期可在「设置」中配置。MP3、FLAC、M4A 等浏览器原生格式直接播放，不占用转码缓存。
 - **浏览与检索**：首页统计、最近添加、继续收听（支持左右滑动按钮查看）、专辑 / 歌手 / 歌曲列表与详情、FTS5 全文搜索（短词与中文自动回退 `LIKE`）、歌词（内嵌或同名 `.lrc`）。
-- **个人空间**：歌单（增删改、排序、封面可手动选择歌单内歌曲海报或上传自定义图片，也可恢复自动封面或使用占位图）、收藏、最近播放（最多展示最近 100 条记录）、听歌排行（按当前账号全部时间内的播放次数从高到低排序，清空最近播放记录不影响排行）、断点续播进度（内存缓冲 + 定时落盘）。添加到歌单时会标记已存在的歌曲且不会打乱歌单顺序。
+- **个人空间**：歌单（增删改、排序、封面可手动选择歌单内歌曲海报或上传自定义图片，也可恢复自动封面或使用占位图）、收藏、最近播放（按歌曲去重，最多展示最近 100 首）、听歌排行（按当前账号全部时间内的播放次数从高到低排序，清空最近播放记录不影响排行）、断点续播进度（内存缓冲 + 定时落盘）。添加到歌单时会标记已存在的歌曲且不会打乱歌单顺序。
 - **播放交互**：沉浸播放页支持收藏、添加到歌单、加入队列与查看歌曲详情，播放队列提供悬浮按钮一键定位到当前播放歌曲。上次播放的歌曲与播放队列按账号保存在浏览器本地，页面刷新或重新登录后会自动恢复并保持暂停状态。
 - **用户头像与统一设置**：侧边栏左下角进入统一的「设置」页面，集中管理个人资料（可上传 PNG/JPG/WebP 头像并自动裁剪压缩为正方形，未设置时显示系统默认头像）、外观与播放偏好，以及管理员的媒体库扫描、用户管理和数据备份；管理员新建或编辑用户时也可为其设置头像。用户管理支持删除用户（二次确认，当前登录账号不可删除），删除时会一并清理该用户的歌单、收藏、播放记录、进度、听歌排行与登录会话。
 - **浅色 / 深色主题**：提供「深色」（中性深灰背景 + 蓝色强调色）与「浅色」（白色卡片 + 浅灰背景 + 蓝色强调色）两套常规主题，切换立即生效并保存在当前浏览器中。
@@ -70,6 +70,35 @@
 └── README.md
 ```
 
+## Docker 镜像
+
+官方镜像发布在 Docker Hub：[malcolmli/musicx](https://hub.docker.com/r/malcolmli/musicx)。
+
+| 标签 | 说明 |
+| --- | --- |
+| `latest` | 最新发布版本，与同一次标签构建的 `vX.Y.Z` 指向同一镜像 |
+| `vX.Y.Z` | 推送 `vX.Y.Z` 标签时构建的版本镜像，与服务端 `VERSION` 一致 |
+
+生产环境建议固定到 `vX.Y.Z` 标签，升级时显式修改版本号，便于回滚。
+
+- **架构**：`linux/amd64`、`linux/arm64`（x86 服务器与 arm64 NAS / 树莓派均可直接拉取）。
+- **自包含**：镜像内已包含 Go 二进制、前端静态文件与 FFmpeg（`ffmpeg` / `ffprobe`），无需额外安装依赖。
+- **运行用户**：非 root 的 `musicx`（UID/GID `100:101`），可用 `MUSICX_UID` / `MUSICX_GID` 覆盖为音乐目录的属主。
+- **端口与挂载**：服务监听容器内 `8080`；`/media` 为音乐目录（只读挂载），`/data` 存放 `music.db`、封面缓存、转码缓存与备份，需要持久化。
+- **健康检查**：内置 `HEALTHCHECK`，轮询 `GET /api/v1/health`。
+- 镜像由 GitHub Actions（[docker-publish.yml](.github/workflows/docker-publish.yml)）在推送 `vX.Y.Z` 标签时自动构建并推送到 Docker Hub。
+
+```bash
+docker pull malcolmli/musicx:latest
+```
+
+升级到新版本前建议先在「设置 → 数据备份」创建一次备份，然后：
+
+```bash
+docker compose pull        # 或 docker pull malcolmli/musicx:latest
+docker compose up -d
+```
+
 ## 快速开始（Docker Compose）
 
 1. 准备目录：
@@ -79,11 +108,17 @@
    # 编辑 .env：把 MUSICX_MEDIA_PATH 指向你的音乐目录，例如 /mnt/music
    ```
 
-2. 构建并启动：
+2. 启动（二选一）：
 
    ```bash
+   # 方式一：直接使用 Docker Hub 上的已发布镜像
+   docker compose pull && docker compose up -d
+
+   # 方式二：本地从源码构建镜像
    docker compose up -d --build
    ```
+
+   > `docker-compose.yml` 的 `image` 默认指向 `malcolmli/musicx:latest`，可用环境变量 `MUSICX_IMAGE` 覆盖；带 `build` 段时 `docker compose up -d --build` 会用本地构建结果覆盖同名镜像。
 
 3. 打开 `http://<主机>:8008`（默认端口映射为 `8008:8080`，可在 `.env` 中通过 `MUSICX_PORT` 修改）：
    - 如果设置了 `MUSICX_ADMIN_PASSWORD`（至少 8 位），首次启动会自动创建管理员 `MUSICX_ADMIN_USER`（默认 `admin`），直接登录即可。
@@ -97,13 +132,19 @@
 
 ### 不使用 Compose
 
+直接运行 Docker Hub 上的已发布镜像（也可把 `malcolmli/musicx:latest` 换成 `vX.Y.Z` 固定版本）：
+
 ```bash
-docker build -t musicx:latest .
-docker run -d --name musicx -p 8080:8080 \
+docker run -d --name musicx -p 8008:8080 \
   -v /path/to/music:/media:ro \
   -v /path/to/data:/data \
-  musicx:latest
+  -e TZ=Asia/Shanghai \
+  -e MUSICX_ADMIN_PASSWORD=change-me-please \
+  --restart unless-stopped \
+  malcolmli/musicx:latest
 ```
+
+音乐目录只对特定用户可读时，加上 `--user 1000:1001`（UID/GID 换成该目录属主）。如需本地构建，替换为 `docker build -t malcolmli/musicx:latest .` 再执行同样的 `docker run`。
 
 ## 本地开发与运行
 
@@ -148,7 +189,7 @@ npm run build    # 产物输出到 web/dist，可由 Go 后端直接托管
 
 服务端与 Android 客户端使用独立的版本线，互不影响：
 
-- **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送同名 Docker 镜像，同时通过 `-ldflags` 注入 `server.Version`；`main` 分支提交构建 `latest` 镜像并使用 `VERSION` 值。
+- **服务端（Go 后端 + Web 前端）**：共用仓库根 `VERSION` 的 SemVer 版本（当前 `0.1.0`）。推送 `vX.Y.Z` 标签会构建并推送 Docker Hub 镜像 `malcolmli/musicx`（同时打上 `vX.Y.Z` 与 `latest` 标签），并通过 `-ldflags` 注入 `server.Version`。
 - **Android 客户端**：独立使用 `android/gradle.properties` 中的 `musicx.versionName` 与 `musicx.versionCode`。推送 `android-vX.Y.Z` 标签触发 Android CI 发布构建，工作流会校验标签与 `musicx.versionName` 一致；配置发布签名 Secrets 后会自动签名、校验并发布 GitHub Release APK（详见 `docs/android.md`）；每次对外发布需手动递增 `musicx.versionCode`。
 - 发布标签前缀不同，服务端标签 `vX.Y.Z` 不会触发 Android 发布构建，`android-vX.Y.Z` 也不会触发 Docker 镜像发布。
 
@@ -257,7 +298,7 @@ MUSICX_TEST_FFMPEG=/path/to/ffmpeg MUSICX_TEST_FFPROBE=/path/to/ffprobe go test 
 | GET | `/tracks/{id}/stream` \| `/transcode` \| `/cover` \| `/lyrics` | 原生流 / 实时转码 / 封面 / 歌词 |
 | PUT/DELETE | `/tracks/{id}/favorite` | 收藏 / 取消收藏 |
 | POST | `/tracks/{id}/progress` \| `/played` | 保存播放进度 / 记录一次播放 |
-| GET | `/favorites`、`/history`、`/history/rankings`；DELETE `/history` | 收藏列表、最近播放历史（最多返回最近 100 条）、听歌排行（按全部时间播放次数倒序，支持分页；清空历史不影响排行）、清空最近播放记录 |
+| GET | `/favorites`、`/history`、`/history/rankings`；DELETE `/history` | 收藏列表、最近播放历史（按歌曲去重，最多返回最近 100 首）、听歌排行（按全部时间播放次数倒序，支持分页；清空历史不影响排行）、清空最近播放记录 |
 | GET | `/albums`、`/albums/{id}`、`/albums/{id}/cover` | 专辑列表 / 详情 / 封面 |
 | GET | `/artists`、`/artists/{id}`、`/artists/{id}/cover` | 歌手列表 / 详情 / 封面 |
 | GET | `/search?q=` | 搜索歌曲、专辑、歌手 |

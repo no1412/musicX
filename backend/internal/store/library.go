@@ -258,7 +258,8 @@ func (s *Store) GetTrack(ctx context.Context, a Access, userID, id string) (*Tra
 
 const maxRecentHistory = 100
 
-// ListHistory returns the caller's most recent play records, capped at 100 entries.
+// ListHistory returns the caller's most recently played tracks (one latest entry
+// per track), capped at 100 entries.
 func (s *Store) ListHistory(ctx context.Context, a Access, page, pageSize int) ([]HistoryEntry, int, error) {
 	page, size := normalizePage(page, pageSize)
 	if size > 200 {
@@ -389,7 +390,8 @@ func (s *Store) ListHistoryRanking(ctx context.Context, a Access, page, pageSize
 	return out, total, rows.Err()
 }
 
-// AddHistory records one play in the recent list and updates the all-time ranking stats.
+// AddHistory records the latest play of a track in the recent list and updates the
+// all-time ranking stats. A track keeps a single recent entry per user.
 func (s *Store) AddHistory(ctx context.Context, userID, trackID string, msPlayed int64) error {
 	tx, err := s.write.BeginTx(ctx, nil)
 	if err != nil {
@@ -397,7 +399,10 @@ func (s *Store) AddHistory(ctx context.Context, userID, trackID string, msPlayed
 	}
 	defer tx.Rollback()
 	now := NowMS()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO play_history(id, user_id, track_id, played_at, ms_played) VALUES(?, ?, ?, ?, ?)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO play_history(id, user_id, track_id, played_at, ms_played) VALUES(?, ?, ?, ?, ?)
+		ON CONFLICT(user_id, track_id) DO UPDATE SET
+			played_at = excluded.played_at,
+			ms_played = excluded.ms_played`,
 		newID(), userID, trackID, now, msPlayed); err != nil {
 		return err
 	}
