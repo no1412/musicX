@@ -1,8 +1,10 @@
 #!/bin/sh
 # Run on the live host via remote_run.py (which exports MX_SUDO_PASS / paths).
 set -u
-cd "${MX_REMOTE_DIR:-/vol1/1000/data/docker/musicX}" || exit 1
-: "${MX_SUDO_PASS:?Set MX_SUDO_PASS (remote_run.py exports it from local.env)}"
+: "${MX_REMOTE_DIR:?Set MX_REMOTE_DIR in local.env (remote_run.py exports it)}"
+: "${MX_SUDO_PASS:?Set MX_SUDO_PASS in local.env (remote_run.py exports it)}"
+cd "$MX_REMOTE_DIR" || exit 1
+APP_PORT="${MX_APP_PORT:-8008}"
 
 echo "=== build start: $(date '+%F %T')"
 printf '%s\n' "$MX_SUDO_PASS" | sudo -S docker compose build > /tmp/musicx-build.log 2>&1
@@ -18,5 +20,5 @@ printf '%s\n' "$MX_SUDO_PASS" | sudo -S docker ps --filter name=musicx --format 
 echo "=== local checks"
 for p in /api/v1/health /api/v1/auth/status / /favicon.svg /songs; do
   printf "%s -> " "$p"
-  curl -s -o /dev/null -m 5 -w "%{http_code} %{content_type} %{size_download}b\n" "http://127.0.0.1:8008$p"
+  curl -s -o /dev/null -m 5 -w "%{http_code} %{content_type} %{size_download}b\n" "http://127.0.0.1:${APP_PORT}$p"
 done

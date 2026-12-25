@@ -186,6 +186,7 @@ try {
   // 5. Settings -> libraries list with inline controls
   await goto('/settings/libraries')
   await waitFor(`document.querySelectorAll('input[aria-label^="媒体库名称"]').length >= 1`, 20000, 'libraries rows')
+  // 等待媒体库列表加载完成，避免截到骨架屏
   await waitFor(`!document.body.innerText.includes('正在加载媒体库')`, 8000, 'libraries loaded')
   await evalJS(`window.scrollTo(0, 0)`)
   await sleep(500)
@@ -193,7 +194,7 @@ try {
 
   // 6. Settings -> users
   await goto('/settings/users')
-  await waitFor(`document.body.innerText.includes('用户管理') && document.body.innerText.includes('@lilu')`, 20000, 'users content')
+  await waitFor(`document.body.innerText.includes('用户管理') && document.body.innerText.includes('新建用户') && !document.body.innerText.includes('正在加载用户')`, 20000, 'users content')
   await evalJS(`window.scrollTo(0, 0)`)
   await sleep(500)
   await shot('users')

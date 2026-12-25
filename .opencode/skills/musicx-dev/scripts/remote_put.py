@@ -5,8 +5,9 @@ Usage: python remote_put.py <local> <remote>
 
 import sys
 
-from skill_env import HOST, SSH_PASS, SSH_PORT, SSH_USER, add_pylib
+from skill_env import HOST, SSH_PASS, SSH_PORT, SSH_USER, add_pylib, require
 
+require("MX_HOST", "MX_SSH_USER", "MX_SSH_PASS")
 add_pylib()
 import paramiko  # noqa: E402
 

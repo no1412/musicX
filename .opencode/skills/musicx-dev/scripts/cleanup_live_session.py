@@ -9,7 +9,9 @@ import os
 import sqlite3
 import sys
 
-DB = os.environ.get("MX_REMOTE_DB", "/vol1/1000/data/docker/musicX/data/music.db")
+DB = os.environ.get("MX_REMOTE_DB", "")
+if not DB:
+    raise SystemExit("MX_REMOTE_DB is required")
 con = sqlite3.connect(DB, timeout=15)
 cur = con.cursor()
 cur.execute("PRAGMA foreign_keys = ON")

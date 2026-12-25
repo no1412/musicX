@@ -12,7 +12,9 @@ import sys
 import time
 import uuid
 
-DB = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MX_REMOTE_DB", "/vol1/1000/data/docker/musicX/data/music.db")
+DB = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MX_REMOTE_DB", "")
+if not DB:
+    raise SystemExit("MX_REMOTE_DB is required (or pass db_path)")
 now_ms = int(time.time() * 1000)
 token = secrets.token_urlsafe(32)
 token_hash = hashlib.sha256(token.encode()).hexdigest()

@@ -2,10 +2,10 @@
 
 ## 项目概览
 
-- 仓库：`E:\workspace\trae_workspace\musicX`（Windows 开发，`main` 分支提交）。
+- 仓库：当前仓库根目录（跨平台，日常开发在 `dev` 分支提交；`main` 为稳定/发布基线）。
 - 架构：Go 后端（`backend/`）+ React/TypeScript/Vite/Tailwind 前端（`web/`）+ SQLite（WAL、单写连接 + 读连接池、FTS5）+ 单容器 Docker（FFmpeg + 前端静态文件）。
-- 线上地址：`http://192.168.1.12:8008`；线上项目目录 `/vol1/1000/data/docker/musicX`；线上 DB `/vol1/1000/data/docker/musicX/data/music.db`。
-- 线上媒体库：`lei-music`（id `cc762f81-01b2-4fea-932a-8a3e43f4dc2a`，2330 首，实时/30m 频率可能变化）、`lilu-music`（id `78798142-9daa-4ee3-b0b6-f1459c3ac9f9`，1399 首）。线上可能有用户自行创建的账号/歌单，默认不要修改或清理非自己创建的测试数据。
+- 线上环境：主机、应用地址、部署目录、数据库路径等均由技能根目录的 `local.env`（`MX_*` 环境变量）提供；本文档不记录具体内网地址、目录或账号。
+- 线上媒体库：名称、ID、曲目数等可能随环境变化，运行时通过管理 API（`GET /admin/libraries`）查询；不要假设固定库名/ID。线上可能有用户自行创建的账号/歌单，默认不要修改或清理非自己创建的测试数据。
 - 连接信息/密码等放在本技能根目录的 `local.env`（已被 `.gitignore` 忽略，绝不提交）；模板见 `local.env.example`。
 
 ## 不可违反的约束
@@ -14,10 +14,10 @@
 2. 所有列表、搜索、专辑/歌手、封面、歌词、播放/转码流、进度、收藏、历史、歌单操作都必须按调用者可见范围鉴权；越权或不存在的资源统一返回 `404 not_found`。
 3. 多用户隔离：`admin` / `user`；歌单严格属于创建者（管理员也看不到他人歌单）；收藏、历史、进度、会话、队列快照按账号隔离。
 4. 播放：浏览器原生格式（MP3/FLAC/M4A/OGG/WAV）直接 HTTP Range/206；不支持的格式（APE/WMA/DSF/DTS 等）通过 FFmpeg 实时转码 MP3/AAC；`bitrate=original` 跟随源码率；只有转码格式才会占用 `<DataDir>/transcode-cache/`。
-5. 每次迭代结束：后端全量测试通过、前端构建通过、在 `main` 上提交、工作区干净，最终回复使用中文。
+5. 每次迭代结束：后端全量测试通过、前端构建通过、在 `dev` 上提交（`main` 仅用于稳定/发布，除非明确要求不直接提交）、工作区干净，最终回复使用中文。
 6. 不提交 `.env`、`local.env`、`runtime/`、`web/dist`、DB、日志和任何真实凭据。
 
-## 已实现功能（截至提交 f7161b4）
+## 已实现功能（主要功能清单，随迭代更新）
 
 - 音乐库：只读扫描、增量扫描（大小 + mtime）、FFmpeg 元数据/封面/内嵌歌词、`.lrc` sidecar、自动扫描频率（off/realtime/30m/6h/12h/24h）、扫描全部、扫描错误记录、自动清理孤立专辑/歌手。
 - 元数据乱码修复：`backend/internal/media/textencoding.go`，`probeVersion = 5`；修复 GBK/GB18030/Big5、被误读为 Latin-1 的 UTF-8、混合歌词中的 UTF-8 片段；保留 `Café`、`Björk` 和合法 NBSP；`.lrc` 非 UTF-8 用 GBK/Big5 解码；升级 probeVersion 会自动重扫未变化文件。
@@ -72,7 +72,8 @@
 - `1514449` 修复旧式标签编码乱码，重做浅色/深色主题并验证转码缓存
 - `9c44af8` 沉浸播放鼠标指针恢复 + 浅色主题列表悬浮反馈
 - `9b5ae09` 媒体库普通用户授权/沉浸播放加歌单/用户头像/队列定位
-- `f7161b4` 持久化播放队列 + 媒体库普通用户公开授权逻辑调整（当前最新）
+- `f7161b4` 持久化播放队列 + 媒体库普通用户公开授权逻辑调整
+- 后续功能与修复（Android 客户端、测试发布等）见 `git log` 与 `docs/android.md`。
 
 ## 已知细节/坑
 

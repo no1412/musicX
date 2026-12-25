@@ -17,11 +17,11 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-export const REPO_DIR = path.resolve(SKILL_DIR, '../../..')
+export const REPO_DIR = path.resolve(process.env.MX_LOCAL_REPO || path.resolve(SKILL_DIR, '../../..'))
 export const TOKEN_FILE = path.join(RUNTIME_DIR, 'live_token.txt')
 export const TOKEN = fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, 'utf8').trim() : ''
-export const APP_BASE = (process.env.MX_APP_BASE || 'http://192.168.1.12:8008').replace(/\/$/, '')
+export const APP_BASE = (process.env.MX_APP_BASE || 'http://localhost:8008').replace(/\/$/, '')
 export const API_BASE = (process.env.MX_API_BASE || `${APP_BASE}/api/v1`).replace(/\/$/, '')
-export const CHROME = process.env.MX_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+export const CHROME = process.env.MX_CHROME || 'chrome'
 export const SCREENSHOT_DIR = process.env.MX_SCREENSHOT_DIR || path.join(REPO_DIR, 'docs/screenshots')
 export const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

@@ -8,8 +8,9 @@ import os
 import sys
 import tarfile
 
-from skill_env import HOST, LOCAL_REPO, REMOTE_DIR, RUNTIME_DIR, SSH_PASS, SSH_PORT, SSH_USER, add_pylib
+from skill_env import HOST, LOCAL_REPO, REMOTE_DIR, RUNTIME_DIR, SSH_PASS, SSH_PORT, SSH_USER, add_pylib, require
 
+require("MX_HOST", "MX_SSH_USER", "MX_SSH_PASS", "MX_REMOTE_DIR")
 add_pylib()
 import paramiko  # noqa: E402
 

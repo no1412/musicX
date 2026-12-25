@@ -33,22 +33,32 @@ async function loginApi(username, password) {
 }
 
 const libsInfo = await api('GET', '/admin/libraries')
-const lei = libsInfo.items.find((l) => l.name === 'lei-music')
-const lilu = libsInfo.items.find((l) => l.name === 'lilu-music')
-if (!lei || !lilu) throw new Error('libraries not found')
+const pickLib = (envName, fallbackIndex) => {
+  const key = process.env[envName]
+  return key ? libsInfo.items.find((l) => l.name === key || l.id === key) : libsInfo.items[fallbackIndex]
+}
+// A: 初始显式授权给临时用户的库；B: 切换公开开关的库（可用环境变量指定名称或 ID）
+const explicitLib = pickLib('MX_VERIFY_LIBRARY_A', 0)
+const publicLib = pickLib('MX_VERIFY_LIBRARY_B', 1)
+if (!explicitLib || !publicLib || explicitLib.id === publicLib.id) {
+  throw new Error('need two libraries; set MX_VERIFY_LIBRARY_A and MX_VERIFY_LIBRARY_B to library names or ids')
+}
+const publicLibOriginalGrant = Boolean(publicLib.grant_all_users)
+const PUBLIC_LIB_CB = JSON.stringify(`input[aria-label="「${publicLib.name}」是否对普通用户可见"]`)
+console.log('verify libraries:', explicitLib.name, explicitLib.id, '|', publicLib.name, publicLib.id)
 const stamp = Date.now() % 100000000
 const tmpViewName = `tmpview${stamp}`
 const tmpViewPwd = 'tmpview12345'
 const tmpFutureName = `tmpfut${stamp}`
 const tmpFuturePwd = 'tmpfuture12345'
 const tmpView = await api('POST', '/admin/users', {
-  username: tmpViewName, display_name: '临时用户', password: tmpViewPwd, role: 'user', library_ids: [lei.id],
+  username: tmpViewName, display_name: '临时用户', password: tmpViewPwd, role: 'user', library_ids: [explicitLib.id],
 })
-await api('PATCH', `/admin/libraries/${lilu.id}`, { grant_all_users: true })
+await api('PATCH', `/admin/libraries/${publicLib.id}`, { grant_all_users: true })
 const viewCookie = await loginApi(tmpViewName, tmpViewPwd)
 const viewMe = await api('GET', '/me', undefined, viewCookie)
 console.log('tmpview libraries after public toggle:', viewMe.libraries.map((l) => l.name))
-if (viewMe.libraries.length !== 2 || !viewMe.libraries.some((l) => l.id === lilu.id)) throw new Error('existing ordinary user should see public library')
+if (viewMe.libraries.length !== 2 || !viewMe.libraries.some((l) => l.id === publicLib.id)) throw new Error('existing ordinary user should see public library')
 
 const tmpFuture = await api('POST', '/admin/users', {
   username: tmpFutureName, display_name: '未来用户', password: tmpFuturePwd, role: 'user', library_ids: [],
@@ -56,7 +66,7 @@ const tmpFuture = await api('POST', '/admin/users', {
 const futureCookie = await loginApi(tmpFutureName, tmpFuturePwd)
 const futureMe = await api('GET', '/me', undefined, futureCookie)
 console.log('future user libraries after public toggle:', futureMe.libraries.map((l) => l.name))
-if (futureMe.libraries.length !== 1 || futureMe.libraries[0].id !== lilu.id) throw new Error('future ordinary user should see public library without grants')
+if (futureMe.libraries.length !== 1 || futureMe.libraries[0].id !== publicLib.id) throw new Error('future ordinary user should see public library without grants')
 console.log('temp users:', tmpViewName, tmpFutureName)
 
 const chrome = spawn(
@@ -258,13 +268,13 @@ try {
   // 5) Admin UI: public library toggle and labels
   await send('Network.setCookie', { name: 'musicx_session', value: TOKEN, url: BASE, path: '/', httpOnly: true, sameSite: 'Lax' })
   await goto('/settings/libraries')
-  await waitFor(`Boolean(document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]'))`, 15000, 'libraries page')
+  await waitFor(`Boolean(document.querySelector(${PUBLIC_LIB_CB}))`, 15000, 'libraries page')
   const libState = await evalJS(`(() => {
-    const cb = document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]')
+    const cb = document.querySelector(${PUBLIC_LIB_CB})
     return { checked: cb.checked, disabled: cb.disabled, text: cb.closest('.flex.flex-col')?.innerText }
   })()`)
   console.log('admin library public state:', JSON.stringify(libState))
-  if (!libState.checked || libState.disabled) throw new Error('lilu-music should be checked and enabled')
+  if (!libState.checked || libState.disabled) throw new Error(`${publicLib.name} should be checked and enabled`)
   if (!libState.text.includes('所有普通用户可见（无需单独授权）')) throw new Error('library metadata missing public text')
 
   // users page should show that ordinary users can see the public library without explicit grants
@@ -275,11 +285,11 @@ try {
     return card?.innerText ?? ''
   })()`)
   console.log('future user card text:', userCardText.replace(/\\n/g, ' | '))
-  if (!userCardText.includes('lilu-music') || !userCardText.includes('普通用户可见')) throw new Error('user card should show public library visibility')
+  if (!userCardText.includes(publicLib.name) || !userCardText.includes('普通用户可见')) throw new Error('user card should show public library visibility')
 
   // create library modal copy
   await goto('/settings/libraries')
-  await waitFor(`Boolean(document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]'))`, 15000, 'libraries page 2')
+  await waitFor(`Boolean(document.querySelector(${PUBLIC_LIB_CB}))`, 15000, 'libraries page 2')
   await clickButtonText('添加媒体库')
   await waitFor(`Boolean(document.querySelector('[role="dialog"][aria-label="添加媒体库"]'))`, 10000, 'create library modal')
   const modalText = await evalJS(`document.querySelector('[role="dialog"][aria-label="添加媒体库"]').innerText`)
@@ -289,19 +299,19 @@ try {
   await sleep(250)
 
   // Uncheck public flag in UI and verify persisted
-  await evalJS(`document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]').click()`)
-  await waitFor(`!document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]').checked`, 10000, 'public checkbox unchecked')
+  await evalJS(`document.querySelector(${PUBLIC_LIB_CB}).click()`)
+  await waitFor(`!document.querySelector(${PUBLIC_LIB_CB}).checked`, 10000, 'public checkbox unchecked')
   await sleep(400)
   const libAfter = await evalJS(`(() => {
-    const cb = document.querySelector('input[aria-label="「lilu-music」是否对普通用户可见"]')
+    const cb = document.querySelector(${PUBLIC_LIB_CB})
     return { checked: cb.checked, text: cb.closest('.flex.flex-col')?.innerText }
   })()`)
   console.log('admin library after uncheck:', JSON.stringify(libAfter))
   if (libAfter.checked) throw new Error('library checkbox should be unchecked')
   const libsAfter = await api('GET', '/admin/libraries')
-  const liluAfter = libsAfter.items.find((l) => l.id === lilu.id)
-  console.log('api lilu grant_all_users after UI toggle:', liluAfter.grant_all_users)
-  if (liluAfter.grant_all_users) throw new Error('grant_all_users should be false after UI toggle')
+  const publicAfter = libsAfter.items.find((l) => l.id === publicLib.id)
+  console.log('api public library grant_all_users after UI toggle:', publicAfter.grant_all_users)
+  if (publicAfter.grant_all_users) throw new Error('grant_all_users should be false after UI toggle')
 
   await send('Browser.close').catch(() => {})
 } finally {
@@ -309,6 +319,12 @@ try {
   chrome.kill()
   await sleep(500)
   fs.rmSync(PROFILE, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+  try {
+    await api('PATCH', `/admin/libraries/${publicLib.id}`, { grant_all_users: publicLibOriginalGrant })
+    console.log('restored library grant_all_users:', publicLibOriginalGrant)
+  } catch (e) {
+    console.error('library grant restore failed', e.message)
+  }
   console.log('TEMP_USERS', tmpViewName, tmpFutureName)
   console.log('TEMP_USER_IDS', tmpView.id, tmpFuture.id)
 }

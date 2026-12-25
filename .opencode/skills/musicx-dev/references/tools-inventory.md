@@ -1,6 +1,6 @@
 # 工具脚本清单（已整理到 skill/scripts）
 
-> 除特别标注外，Python 脚本用 `MX_PYTHON`（例如 `D:\soft\soft_64\uv-0.12.2\bin\python.exe`）运行，JS 脚本用 `MX_NODE`（`D:\soft\soft_64\nodejs\node.exe`）运行；所有脚本自动加载 skill 根目录 `local.env`。
+> Python 脚本可用 `MX_PYTHON`（默认 `python`/当前解释器）运行，JS 脚本可用 `MX_NODE`（默认 `node`）运行；这些路径都在本地 `local.env` 或环境变量中配置。所有脚本自动加载 skill 根目录 `local.env`，必需配置缺失时会给出提示。
 
 | 脚本 | 作用 |
 | --- | --- |
@@ -21,18 +21,9 @@
 | `live_smoke.mjs` | 线上 API 冒烟（/me、排行分页鉴权、无 cookie 401、头像校验、admin libraries/scans/users、SPA 路由）。 |
 | `capture_shots.mjs` | 无头 Chrome 截取 README 6 张截图到 `docs/screenshots/`（首页/排行/歌手/设置/媒体库/用户）。 |
 | `verify_ui_regression.mjs` | 回归验证：沉浸播放鼠标自动隐藏/移动恢复、浅色主题歌曲行 hover。 |
-| `verify_iter_features.mjs` | 回归验证：沉浸播放内加歌单 + 已添加状态 + 歌单顺序不变、队列定位悬浮按钮、管理员头像上传、媒体库普通用户可见开关。会创建临时歌单/用户 `tmpitest`，运行后必须清理。 |
-| `verify_persist_public.mjs` | 回归验证：播放队列刷新/重新登录恢复、普通用户公开媒体库（含后续新建用户）、管理员 UI 开关/文案/用户卡片。会创建 `tmpview*`/`tmpfut*` 用户并切换公开开关，运行后必须清理。 |
+| `verify_iter_features.mjs` | 回归验证：沉浸播放内加歌单 + 已添加状态 + 歌单顺序不变、队列定位悬浮按钮、管理员头像上传、媒体库普通用户可见开关。默认选一个非公开库（可用 `MX_VERIFY_LIBRARY` 指定名称/ID），会创建临时歌单/用户 `tmpitest`，运行后必须清理。 |
+| `verify_persist_public.mjs` | 回归验证：播放队列刷新/重新登录恢复、普通用户公开媒体库（含后续新建用户）、管理员 UI 开关/文案/用户卡片。默认取前两个库（可用 `MX_VERIFY_LIBRARY_A` / `MX_VERIFY_LIBRARY_B` 指定），会创建 `tmpview*`/`tmpfut*` 用户并切换公开开关，运行后必须清理。 |
 
-## 原临时目录中的一次性工具（已在 skill 中保留常用部分）
+## 一次性探测脚本
 
-来源临时目录：`C:\Users\ll\AppData\Local\Temp\opencode`。其中还包含大量一次性探测脚本（`inspect_*.py`、`probe*.sh`、`lyrics_*`、`verify_db2.py`、`live_transcode_probe.mjs`、`live_cache_probe.mjs`、`make_light_script.py`、`capture_light.mjs`、`verify_db.py` 等）。它们的作用主要是：
-
-- `inspect_formats.py` / `inspect_live.py` / `inspect_tag_encodings.py`：检查线上曲目格式、标签原始编码与映射。
-- `live_transcode_probe.mjs` / `live_cache_probe.mjs`：实测线上 APE 转码缓存 miss→hit、Range 206、缓存统计。
-- `pull_db.py` / `verify_db.py` / `verify_db2.py`：标签乱码修复验证（probe_version=5、孤立实体、Levater 歌词 `colères` 修复、NBSP 合法文本）。
-- `capture_light.mjs` / `make_light_script.py`：浅色主题截图验证。
-- `check_db.py` / `query_db.py` / `q1.py` / `wait_scan.sh` / `live_verify.py` / `live_check.sh`：零散 DB/线上检查脚本。
-- `tools/`：临时 Go 工具链、ffmpeg/ffprobe 二进制与 test fixtures；`pylib/` 是 paramiko 依赖（已复制到 skill `runtime/pylib`，忽略提交）。
-
-如果其他会话需要上述一次性脚本的具体实现，优先参考本 skill 的 references 与通用脚本模式；不要从线上或真实用户数据复制敏感内容。
+未纳入版本管理的一次性探测脚本（格式/标签编码检查、转码缓存探测、DB 查询等）需要时可按上述通用脚本模式临时编写，放到 `runtime/` 或本机临时目录。不要从线上或真实用户数据复制敏感内容到仓库或回复中。

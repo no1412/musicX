@@ -11,8 +11,9 @@ scripts (such as /tmp/rebuild.sh) do not contain credentials.
 import shlex
 import sys
 
-from skill_env import HOST, REMOTE_DB, REMOTE_DIR, SSH_PASS, SSH_PORT, SSH_USER, SUDO_PASS, add_pylib
+from skill_env import HOST, REMOTE_DB, REMOTE_DIR, SSH_PASS, SSH_PORT, SSH_USER, SUDO_PASS, add_pylib, require
 
+require("MX_HOST", "MX_SSH_USER", "MX_SSH_PASS", "MX_REMOTE_DIR")
 add_pylib()
 import paramiko  # noqa: E402
 

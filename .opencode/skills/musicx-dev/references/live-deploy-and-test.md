@@ -5,35 +5,37 @@
 ## 1. 本地测试与构建
 
 ```powershell
-# 后端测试（在 backend 目录）
+# 后端测试（在 backend 目录；FFmpeg/Go 路径可由 local.env 的 MX_* 指定）
 $env:GOTOOLCHAIN='local'
 $env:GOPROXY='https://goproxy.cn,direct'
 $env:GOSUMDB='sum.golang.google.cn'
-$env:MUSICX_TEST_FFMPEG=(Join-Path (Get-Location) '..\..\..\Tools\ffmpeg.exe') # 或用 local.env 中的 MX_FFMPEG
-$env:MUSICX_TEST_FFPROBE=(Join-Path (Get-Location) '..\..\..\Tools\ffprobe.exe')
+$env:MUSICX_TEST_FFMPEG=$env:MX_FFMPEG   # 指向可用的 ffmpeg/ffprobe；未配置时确保其在 PATH 中
+$env:MUSICX_TEST_FFPROBE=$env:MX_FFPROBE
 go test -count=1 ./...
 go fmt ./...
 
-# 前端（在 web 目录）
+# 前端（在 web 目录；PowerShell 执行策略阻止 npm 时用 npm.cmd 或 cmd /c npm）
 npm run build
 ```
 
-实际路径以 `local.env` 为准：`MX_GO`、`MX_GOROOT`、`MX_FFMPEG`、`MX_FFPROBE`、`MX_NPM`、`MX_PYTHON`。PowerShell 里可先 `Get-Content .opencode\skills\musicx-dev\local.env` 查看。
+工具路径/命令以 `local.env` 为准：`MX_GO`、`MX_GOROOT`、`MX_FFMPEG`、`MX_FFPROBE`、`MX_NPM`、`MX_PYTHON` 等；示例配置见 `local.env.example`。加载方式见 `SKILL.md` 的 PowerShell 片段。
 
 ## 2. 部署到线上
 
 ```powershell
 # 推荐：一条命令（先确保本地 test/build 均通过）
-& 'D:\soft\soft_64\uv-0.12.2\bin\python.exe' '.opencode\skills\musicx-dev\scripts\deploy_live.py'
+# 用本地配置的 Python（MX_PYTHON）或 python/python3 执行
+& $PY '.opencode\skills\musicx-dev\scripts\deploy_live.py'
 
 # 等价手动步骤：
-python scripts/upload_src.py
-python scripts/remote_put.py scripts/rebuild.sh /tmp/rebuild.sh
-python scripts/remote_run.py "sh /tmp/rebuild.sh"
+& $PY scripts/upload_src.py
+& $PY scripts/remote_put.py scripts/rebuild.sh /tmp/rebuild.sh
+& $PY scripts/remote_run.py "sh /tmp/rebuild.sh"
 ```
 
 - `upload_src.py` 会排除 `.git`、`node_modules`、`web/dist`、数据目录、`.opencode`（含 local.env），不会泄露本地凭据。
-- `rebuild.sh` 在线上执行 `docker compose build` + `up -d --force-recreate` + 本地 curl 检查；sudo 密码由 `remote_run.py` 从 `local.env` 通过环境变量导出，不写进脚本文件。
+- 部署前需在 `local.env` 配置 `MX_HOST`、`MX_SSH_USER`、`MX_SSH_PASS`、`MX_REMOTE_DIR` 等变量；未配置时脚本会报错提示，不要把真实值写进仓库文件。
+- `rebuild.sh` 在线上执行 `docker compose build` + `up -d --force-recreate` + 本地 curl 检查；sudo 密码由 `remote_run.py` 从 `local.env` 通过环境变量导出，不写进脚本文件。应用监听端口可由 `MX_APP_PORT` 覆盖（默认 8008）。
 - 部署后确认 `/api/v1/health`、`/api/v1/auth/status`、静态资源、SPA 路由返回 200。
 
 ## 3. 创建/关闭临时线上管理员会话
@@ -59,9 +61,7 @@ python scripts/remote_run.py "sh /tmp/rebuild.sh"
 & $PY scripts/wait_scan.py [library_id] [start]   # 轮询最新扫描或启动指定库扫描
 ```
 
-关键线上库 id：
-- `lei-music`: `cc762f81-01b2-4fea-932a-8a3e43f4dc2a`
-- `lilu-music`: `78798142-9daa-4ee3-b0b6-f1459c3ac9f9`
+媒体库 ID 不固定，请先通过 `live_admin.py` 或 `GET /api/v1/admin/libraries` 查询当前环境中的实际库名和 ID，再传给 `wait_scan.py` 等脚本。
 
 ## 5. API 冒烟与浏览器 UI 验证
 
@@ -79,9 +79,10 @@ node .opencode\skills\musicx-dev\scripts\capture_shots.mjs
 ```
 
 注意：
-- `verify_iter_features.mjs`、`verify_persist_public.mjs` 会创建临时歌单/用户/管理员公开开关；运行后必须检查输出末尾 `TEMP_USERS` / `TEMP_USER_IDS`，用 `close_live_session.py` 指定用户名或 `*前缀` 清理，并确认 `libraries.grant_all_users` 恢复为 0、歌单数量恢复。
-- 这些脚本需要 Chrome 路径 `MX_CHROME`；默认无头浏览器配置目录都在 runtime/ 下，不会污染仓库。
-- 任何临时测试用户/歌单/公开开关变更都要在结束前恢复；不要动线上真实用户（如 `zhangs`、`bn25` 等非自己创建的账号）。
+- `verify_iter_features.mjs`、`verify_persist_public.mjs` 会创建临时歌单/用户/切换媒体库公开开关；运行后必须检查输出末尾 `TEMP_USERS` / `TEMP_USER_IDS`，用 `close_live_session.py` 指定用户名或 `*前缀` 清理，并确认 `libraries.grant_all_users` 恢复为测试前状态、歌单数量恢复。
+- 媒体库选择不写死：`verify_iter_features.mjs` 默认选一个非公开库（可用 `MX_VERIFY_LIBRARY` 指定名称或 ID），`verify_persist_public.mjs` 默认取前两个库（可用 `MX_VERIFY_LIBRARY_A` / `MX_VERIFY_LIBRARY_B` 指定名称或 ID）。
+- 这些脚本需要可用的 Chrome（路径由 `MX_CHROME` 指定，未配置时使用 PATH 中的 `chrome`）；默认无头浏览器配置目录都在 runtime/ 下，不会污染仓库。
+- 任何临时测试用户/歌单/公开开关变更都要在结束前恢复；不要动线上真实用户或非自己创建的账号。
 
 ## 6. 浏览器 CDP 调试模板
 
@@ -99,4 +100,4 @@ node .opencode\skills\musicx-dev\scripts\capture_shots.mjs
 2. 线上部署并做至少一次真实 API/UI 验证（涉及敏感数据操作时 cleanup）。
 3. 清理临时 session、临时用户/歌单/公开开关，删除 `/tmp` 远程脚本（`close_live_session.py` 会清理清理脚本本身）。
 4. 更新 README / docs/database.md / 截图（如有行为/UI/迁移变更）。
-5. `git add -A && git commit -m "中文说明"` 在 `main`，确认 `git status --short` 为空。
+5. `git add -A && git commit -m "中文说明"` 在 `dev`，确认 `git status --short` 为空（仅在发布时按发布流程处理 `main`/标签）。

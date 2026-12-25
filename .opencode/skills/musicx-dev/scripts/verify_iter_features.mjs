@@ -20,6 +20,15 @@ async function api(method, path, body) {
   return text ? JSON.parse(text) : null
 }
 
+const libsInfo = await api('GET', '/admin/libraries')
+const requestedLib = process.env.MX_VERIFY_LIBRARY
+const verifyLib = requestedLib
+  ? libsInfo.items.find((l) => l.name === requestedLib || l.id === requestedLib)
+  : libsInfo.items.find((l) => !l.grant_all_users)
+if (!verifyLib) throw new Error('no suitable library found; set MX_VERIFY_LIBRARY to a non-public library name or id')
+const LIB_CB = JSON.stringify(`input[aria-label="「${verifyLib.name}」是否对普通用户可见"]`)
+console.log('verify library:', verifyLib.name, verifyLib.id)
+
 // --- temp data setup ---
 const playlistsBefore = await api('GET', '/playlists?page_size=200')
 const stamp = Date.now()
@@ -231,9 +240,9 @@ try {
 
   // 3) Admin users: create with avatar, edit avatar; libraries: ordinary-user toggle
   await goto('/settings/libraries')
-  await waitFor(`Boolean(document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]'))`, 15000, 'libraries page')
+  await waitFor(`Boolean(document.querySelector(${LIB_CB}))`, 15000, 'libraries page')
   const libBefore = await evalJS(`(() => {
-    const cb = document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]')
+    const cb = document.querySelector(${LIB_CB})
     const row = cb.closest('.flex.flex-col')
     return { disabled: cb.disabled, checked: cb.checked, text: row?.innerText }
   })()`)
@@ -299,21 +308,21 @@ try {
   // libraries checkbox now enabled and toggles grants
   await goto('/settings/libraries')
   await waitFor(`(() => {
-    const cb = document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]')
+    const cb = document.querySelector(${LIB_CB})
     return Boolean(cb && !cb.disabled)
   })()`, 15000, 'library checkbox enabled with ordinary user')
-  await evalJS(`document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]').click()`)
-  await waitFor(`document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]').checked`, 10000, 'library checkbox checked')
+  await evalJS(`document.querySelector(${LIB_CB}).click()`)
+  await waitFor(`document.querySelector(${LIB_CB}).checked`, 10000, 'library checkbox checked')
   await sleep(400)
   const libAfterGrant = await evalJS(`(() => {
-    const cb = document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]')
+    const cb = document.querySelector(${LIB_CB})
     return { checked: cb.checked, text: cb.closest('.flex.flex-col')?.innerText }
   })()`)
   console.log('library after grant:', JSON.stringify(libAfterGrant))
-  if (!libAfterGrant.text.includes('已授权全部 1 位普通用户')) throw new Error('library grant text mismatch')
+  if (!libAfterGrant.text.includes('已单独授权全部 1 位普通用户')) throw new Error('library grant text mismatch')
   await shot('verify-feature-library-grant.png')
-  await evalJS(`document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]').click()`)
-  await waitFor(`!document.querySelector('input[aria-label="「lilu-music」是否对所有普通用户可用"]').checked`, 10000, 'library checkbox unchecked')
+  await evalJS(`document.querySelector(${LIB_CB}).click()`)
+  await waitFor(`!document.querySelector(${LIB_CB}).checked`, 10000, 'library checkbox unchecked')
   await sleep(300)
   console.log('library grant toggled off')
 
@@ -329,4 +338,5 @@ try {
   }
   const after = await api('GET', '/playlists?page_size=200')
   console.log('playlist count restored:', playlistsBefore.total, '->', after.total)
+  console.log('TEMP_USERS tmpitest')
 }
