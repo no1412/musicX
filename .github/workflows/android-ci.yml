@@ -129,7 +129,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#android-v}"
-          asset="app/build/outputs/apk/release/app-release.apk#musicx-android-${version}.apk"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/musicx-android-${version}.apk"
+          asset="dist/musicx-android-${version}.apk"
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" "$asset" --clobber
           else
